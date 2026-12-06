@@ -1,2 +1,2 @@
 # Naslov
-!. tacka 1
+1. tacka 1
