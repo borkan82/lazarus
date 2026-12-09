@@ -1,0 +1,356 @@
+# Architecture: COBOL modernization assistant
+
+> Working name: **cobol-modernizer**
+> This is the target design plus what is built today. Project rules and
+> conventions are in `CLAUDE.md`, the PIC type rules in `docs/type-mapping.md`.
+
+## 1. Goal
+
+A self-hosted tool that takes legacy COBOL programs and:
+
+1. **Explains** them in plain language (per program, per paragraph, per data structure)
+2. **Translates** them into **Python** and **PHP**
+3. **Proves** each translation with equivalence tests: the same input must give the same output as the original COBOL
+4. **Benchmarks** local LLMs (via Ollama) on COBOL understanding and translation
+
+Everything runs locally and no code leaves the machine. This matters because
+real COBOL is usually confidential business logic.
+
+---
+
+## 2. High-level architecture (target)
+
+```
+                 ┌──────────────────────────────┐
+  Browser / CI ─▶│  PHP: custom web app + API   │
+                 │  UI, projects, jobs, results │
+                 └──────────────┬───────────────┘
+                                │ Redis job queue
+                                ▼
+                 ┌──────────────────────────────┐
+                 │  Python: worker + FastAPI    │
+                 │  parse · explain · translate │
+                 │  · verify · score            │
+                 └───┬──────────────┬───────────┘
+                     │              │
+                     ▼              ▼
+               ┌──────────┐   ┌──────────────────────┐
+               │  Ollama  │   │  Sandboxes (Docker)  │
+               │  models  │   │  gnucobol · python · │
+               └──────────┘   │  php: run & compare  │
+                              └──────────────────────┘
+
+   Shared: PostgreSQL (data) · Redis (queue, cache)
+```
+
+Data flow: the PHP web app pushes a job onto a Redis queue → the Python worker
+(using the engine) does the work with Ollama and the sandboxes → results go to
+PostgreSQL → the PHP app reads and shows them, and the UI polls the job status.
+
+### Responsibility split
+
+| Layer | Tech | Responsibility |
+|---|---|---|
+| Web app & public API | PHP 8.3, custom with no framework; vanilla HTML/CSS/JS | UI, auth, projects, upload, job orchestration, results, REST API |
+| Job worker | Python, consumes the Redis queue | Runs pipeline jobs |
+| AI engine | Python 3.12, FastAPI | COBOL parsing, chunking, prompting, translation, verification, scoring |
+| LLM runtime | Ollama | Local models (Qwen Coder, DeepSeek Coder, Llama, Mistral, …) |
+| Execution sandboxes | Docker | Run the original COBOL and the generated Python/PHP in isolation |
+| Storage | PostgreSQL | Programs, translations, test cases, runs, scores |
+| Queue / cache | Redis | Job queue (PHP pushes, Python worker consumes), prompt/result cache |
+
+The web app uses **no framework** (no Symfony, Laravel or Slim). Small Composer
+packages are allowed where writing it yourself makes no sense
+(`vlucas/phpdotenv`, `predis/predis`); anything else needs agreement first.
+
+---
+
+## 3. What is built (Phase 1)
+
+```
+engine/poc.py  samples/01-payroll
+   │
+   ├─1─ read COBOL → reject unsupported constructs → PIC types by rules → type table
+   ├─2─ run the original in the gnucobol sandbox; must match expected_output.txt
+   ├─3─ Ollama: prompt (versioned file) + type table + source → Python
+   │       temperature 0, fixed seed
+   └─4─ run the Python in the python sandbox on the same input → ✅ or a diff
+           result record in .work/<sample>/translation.json
+```
+
+| Part | Where | Notes |
+|---|---|---|
+| COBOL reader | `engine/src/engine/cobol/data_division.py` | Fixed/free format, tokenizer, DATA DIVISION tree with offsets; fails with "unsupported construct" for anything not handled |
+| PIC type rules | `engine/src/engine/cobol/datatypes.py` | The only place types are decided (see `docs/type-mapping.md`) |
+| COBOL runtime | `engine/src/engine/runtime/cobol_runtime.py` | Standard library only. `store`, `edit`, `unpack`, `accept`, `display`, … reproduce GnuCOBOL behaviour, measured against GnuCOBOL 3.1.2. Copied next to each translation |
+| Prompts | `engine/src/engine/llm/prompts/*.md` | Front matter with `name` and `version`; the worked example in `translate_python.md` is checked by a unit test |
+| Ollama client | `engine/src/engine/llm/ollama_client.py` | `httpx`, one non-streaming call, `temperature=0`, fixed seed |
+| Sandboxes | `sandboxes/gnucobol`, `sandboxes/python`, `docker-compose.yml` | A fresh `docker compose run --rm` per run |
+| Output diff | `engine/src/engine/verify/diff.py` | Exact byte comparison (only CRLF/LF is forgiven); spaces shown as `·` |
+
+### Sandbox isolation
+
+Every run is a fresh container with `network_mode: none`, a read-only root file
+system, a tmpfs `/tmp`, user `nobody`, all capabilities dropped,
+`no-new-privileges`, 256 MB memory, 64 processes and 1 CPU. A 30 s timeout
+runs inside the container and a client-side timeout runs outside it.
+Generated code never runs on the host.
+
+### Translation record
+
+Each run writes `.work/<sample>/translation.json` with: model, prompt name,
+version and SHA-256, seed, temperature, token counts, duration, the SHA-256 of
+the COBOL source and the runtime, and the status (`passed` / `failed`, from the
+equivalence check only) with the diff.
+
+---
+
+## 4. Repository structure
+
+Target layout. Items marked † exist today.
+
+```
+cobol-modernizer/
+├── README.md †
+├── CLAUDE.md †
+├── docker-compose.yml †
+├── .env.example †
+├── .gitlab-ci.yml
+├── Makefile †                    # make up, test, lint, poc, poc-all, bench
+│
+├── app/                          # PHP: custom, no framework
+│   ├── composer.json             # PSR-4 autoload, phpdotenv, predis
+│   ├── bin/
+│   │   └── migrate.php           # applies migrations/*.sql in order
+│   ├── migrations/               # 001_init.sql, 002_..., plain SQL
+│   ├── public/                   # web root
+│   │   ├── index.php             # single entry point
+│   │   └── assets/
+│   │       ├── css/app.css
+│   │       └── js/               # vanilla JS: upload, job polling, diff view
+│   ├── src/
+│   │   ├── bootstrap.php         # config, PDO, Redis, constructor wiring
+│   │   ├── Http/
+│   │   │   ├── Router.php        # method + path → controller
+│   │   │   ├── Request.php
+│   │   │   ├── Response.php      # html() / json() / redirect()
+│   │   │   └── Csrf.php
+│   │   ├── Controller/           # thin
+│   │   ├── Model/                # plain readonly classes
+│   │   ├── Repository/           # PDO, prepared statements only
+│   │   ├── Queue/
+│   │   │   └── JobQueue.php      # push jobs to Redis, read status
+│   │   └── Service/              # logic
+│   ├── templates/                # plain PHP views, output escaped with e()
+│   └── tests/                    # PHPUnit
+│
+├── engine/ †                     # Python 3.12
+│   ├── pyproject.toml †          # uv, ruff, mypy --strict, pytest
+│   ├── poc.py †                  # Phase 1 CLI
+│   ├── src/engine/
+│   │   ├── main.py               # FastAPI entry point
+│   │   ├── worker.py             # consumes the Redis job queue
+│   │   ├── api/                  # analyze, translate, verify, benchmark
+│   │   ├── cobol/
+│   │   │   ├── data_division.py †
+│   │   │   ├── datatypes.py †    # PIC clause → types
+│   │   │   ├── parser.py         # divisions, sections, paragraphs
+│   │   │   ├── copybooks.py      # COPY resolution
+│   │   │   └── chunker.py        # split to fit the model context
+│   │   ├── runtime/
+│   │   │   └── cobol_runtime.py † # helpers the translated Python uses
+│   │   ├── llm/
+│   │   │   ├── ollama_client.py †
+│   │   │   ├── prompts.py †      # loader, versions
+│   │   │   ├── prompts/          # translate_python.md †, explain.md, translate_php.md
+│   │   │   └── cache.py
+│   │   ├── translate/
+│   │   │   ├── python_target.py †
+│   │   │   ├── php_target.py
+│   │   │   └── assembler.py      # stitch chunks into one program
+│   │   ├── verify/
+│   │   │   ├── sandbox.py †
+│   │   │   ├── diff.py †
+│   │   │   └── harness.py        # many test cases per program
+│   │   └── benchmark/
+│   │       ├── runner.py
+│   │       └── scoring.py
+│   └── tests/ †                  # pytest
+│
+├── sandboxes/
+│   ├── gnucobol/ †               # Dockerfile, run-cobol
+│   ├── python/ †
+│   └── php/
+│
+├── samples/ †                    # programs written for this repo
+│   ├── 01-payroll/ †             # program.cbl, input.txt, expected_output.txt
+│   ├── 02-savings/ †
+│   └── 03-invoice/ †
+│
+└── docs/
+    ├── architecture.md †
+    ├── type-mapping.md †         # PIC → Python (and later PHP) reference
+    ├── prompts.md
+    └── benchmark-method.md
+```
+
+Samples have one input and one expected output today. Several test cases per
+program (`cases/`) come with the verification harness.
+
+---
+
+## 5. Core pipeline (target)
+
+```
+Upload .cbl (+ copybooks)
+   │
+   ▼
+1. Parse        → divisions, paragraphs, data items, file definitions
+2. Resolve      → inline COPY books
+3. Chunk        → split by paragraph / section to fit the context window
+4. Explain      → LLM: program summary + per-paragraph explanation
+5. Map types    → PIC clauses → target types, by rules only (never the LLM)
+6. Translate    → LLM per chunk → assemble into a full Python / PHP program
+7. Verify       → run COBOL + translation on the same test inputs, diff outputs
+8. Repair loop  → on mismatch, send the diff back to the LLM (max N attempts)
+9. Score        → store the result, show it in the UI
+```
+
+A translation counts as done **only** when its equivalence tests pass, never
+because of the LLM's own claim. Unsupported constructs fail with a clear
+"unsupported construct" error; they are never translated approximately.
+
+### Type mapping
+
+Rules, not the LLM. The full table is in `docs/type-mapping.md`.
+
+| COBOL | Python | PHP (Phase 2) |
+|---|---|---|
+| `PIC X(n)` / `A(n)` | `str`, fixed width, padded | `string` (`str_pad`) |
+| `PIC 9(n)`, `9(n)V99`, `S9…` | `decimal.Decimal` (integers too) | `string` + `bcmath` |
+| Numeric edited (`ZZZ,ZZ9.99`, `-ZZ9`) | `str`, made by `edit()` | `string` |
+| `OCCURS n` | `list` | `array` |
+| Level 88 | condition on the parent's value | condition on the parent's value |
+| `COMP`, `COMP-3`, `BINARY` | not supported yet: error | not supported yet: error |
+| `REDEFINES` | not supported yet: error | not supported yet: error |
+
+> **Never** use float for money or decimals: `Decimal` in Python, `bcmath` in PHP.
+
+---
+
+## 6. Data model (PostgreSQL, Phase 3)
+
+```
+project        (id, name, created_at)
+program        (id, project_id, name, source, loc, parsed_ast jsonb)
+copybook       (id, project_id, name, source)
+translation    (id, program_id, target[python|php], model, prompt_version,
+                code, status, attempts, created_at)
+explanation    (id, program_id, model, summary, per_paragraph jsonb)
+test_case      (id, program_id, name, input_files jsonb, expected_output)
+test_run       (id, translation_id, test_case_id, passed bool,
+                actual_output, diff, duration_ms)
+benchmark_run  (id, started_at, models jsonb, sample_set, status)
+benchmark_score(id, benchmark_run_id, model, program_id, target,
+                compiles bool, tests_passed int, tests_total int,
+                repair_attempts int, tokens int, duration_ms)
+```
+
+Schema changes only through plain SQL migrations in `app/migrations/`.
+
+---
+
+## 7. API sketch (Phase 3)
+
+**AI engine (FastAPI, internal)**
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/analyze` | Parse + explain a program |
+| POST | `/translate` | Translate to `python` or `php` |
+| POST | `/verify` | Run equivalence tests |
+| POST | `/benchmark` | Run models × samples × targets |
+| GET | `/models` | List available Ollama models |
+
+**PHP web app (public REST, JSON)**
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/projects/{id}/programs` | Upload COBOL |
+| POST | `/api/programs/{id}/translate` | Queue a translation job |
+| GET | `/api/translations/{id}` | Status, code, test results |
+| POST | `/api/benchmarks` | Start a benchmark run |
+| GET | `/api/benchmarks/{id}` | Score table |
+
+---
+
+## 8. Benchmark scoring (Phase 4)
+
+Per model × program × target:
+
+| Metric | Weight |
+|---|---|
+| Translation compiles / runs | 20% |
+| Test cases passed | 50% |
+| Repair attempts needed (fewer = better) | 15% |
+| Explanation quality (rubric or LLM-as-judge) | 15% |
+
+Also logged, not scored: tokens, duration, model size. These feed a "quality
+per second" view.
+
+---
+
+## 9. Roadmap
+
+### Phase 1: CLI proof of concept (Python only), in progress
+- [x] Docker Compose: `ollama`, sandboxes `gnucobol` and `python`
+- [x] Rule-based PIC type mapping and DATA DIVISION reader (moved up from Phase 2)
+- [x] Automated equivalence check with a diff (moved up from Phase 2)
+- [x] 3 sample programs with input and expected output
+- [x] COBOL runtime helpers for translated Python
+- [x] Translate with one model, versioned prompt, deterministic settings
+- [ ] All samples pass with a local model
+
+### Phase 2: Verification + PHP target
+- [ ] Several test cases per program (`cases/`)
+- [ ] Repair loop
+- [ ] PHP target, `php` sandbox, PHP runtime (`bcmath`)
+- [ ] Explain step
+- [ ] 5 sample programs
+
+### Phase 3: Service + UI
+- [ ] FastAPI wrapper around the engine
+- [ ] Custom PHP app: router, request/response, CSRF, PDO repositories, SQL migrations
+- [ ] Redis job queue: PHP pushes, Python worker consumes, UI polls the status
+- [ ] Side-by-side view: COBOL | explanation | Python | PHP
+- [ ] Test results per translation
+
+### Phase 4: Benchmark
+- [ ] Multi-model runner
+- [ ] Score table and charts in the UI
+- [ ] Published benchmark results in the README
+
+### Phase 5: Polish
+- [ ] GitLab CI: lint, PHPUnit, pytest, nightly benchmark
+- [ ] Copybook support, `REDEFINES`, `COMP-3`
+- [ ] Export a translated project as a zip
+
+---
+
+## 10. Decisions
+
+| Topic | Decision |
+|---|---|
+| Web app | Custom PHP 8.3, no framework |
+| Translated Python style | Procedural: one function per paragraph, module-level data, `cobol_runtime` helpers |
+| Phase 1 samples | Written for this repo (no licence question); `ACCEPT`/`DISPLAY` only |
+| Phase 1 model | `qwen2.5-coder:3b`; the dev machine has 4 GB of VRAM |
+
+### Open questions
+
+- PHP output style (translated code): plain procedural scripts or classes?
+- UI: pure vanilla JS, or htmx for interactivity without a build step?
+- File I/O: emulate COBOL fixed-width sequential files, or translate them to CSV/DB?
+- Which Ollama models go into the first benchmark?
+- Realistic, larger sample programs for the benchmark: source and licence?
+- Licence of this repo, and public or private?
