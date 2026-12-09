@@ -1,0 +1,5 @@
+ALICE JOHNSON          38.00      855.00
+BOB MARTINEZ           45.50    1,242.44
+CAROL NGUYEN           41.00      416.25
+DAVID OKAFOR            0.00        0.00
+EMPLOYEES    4        TOTAL     2,513.69

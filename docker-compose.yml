@@ -1,11 +1,45 @@
+# Phase 1: Ollama plus the execution sandboxes.
+#
+# The sandboxes are in the "sandbox" profile, so `docker compose up` does not
+# start them. engine/poc.py starts a fresh container for every run with
+# `docker compose run --rm`.
+
+x-sandbox: &sandbox
+  profiles: [sandbox]
+  network_mode: none
+  read_only: true
+  tmpfs:
+    - /tmp:rw,exec,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 256m
+  cpus: 1.0
+
 services:
   ollama:
     image: ollama/ollama
     ports: ["11434:11434"]
     volumes: [ollama:/root/.ollama]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   gnucobol:
-    build: ./sandboxes/gnucobol   # reuse your existing GnuCOBOL setup
-    volumes: [./samples:/work]
-    command: sleep infinity
+    <<: *sandbox
+    build: ./sandboxes/gnucobol
+    image: cobol-modernizer/gnucobol
+    volumes: [./samples:/samples:ro]
+
+  python:
+    <<: *sandbox
+    build: ./sandboxes/python
+    image: cobol-modernizer/python
+    volumes: [./.work:/work:ro]
+
 volumes:
   ollama:

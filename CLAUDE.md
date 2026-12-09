@@ -20,10 +20,15 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 Goal: `python engine/poc.py samples/01-<name>` translates one COBOL program to Python, runs both on the same input and reports ✅ or a diff.
 
 In scope now:
-- `docker-compose.yml` with `ollama` and `gnucobol`
-- `sandboxes/gnucobol/Dockerfile`
+- `docker-compose.yml` with `ollama` and the sandboxes `gnucobol` and `python` (the generated Python has to run in a sandbox too)
+- `sandboxes/gnucobol/Dockerfile`, `sandboxes/python/Dockerfile`
 - `engine/poc.py`: a single script, no framework
 - 3–5 sample programs in `samples/` with input and expected output
+
+Phase 1 decisions:
+- Model for the proof of concept: `qwen2.5-coder:3b`. The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL, so 7B models don't fit on the GPU. The model can be changed with `OLLAMA_MODEL`.
+- Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
+- Phase 1 samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
 
 Do **not** build yet: the web app, the FastAPI service, the database, the PHP target or the benchmark runner. Do not add them until Phase 1 works and I ask for the next phase.
 
@@ -58,9 +63,13 @@ make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app)
 make bench       # run the benchmark (Phase 4+)
 
 # Phase 1
-docker compose exec ollama ollama pull qwen2.5-coder:7b
-python engine/poc.py samples/01-<name>
+make build                       # build the sandbox images
+make pull-model                  # pulls $OLLAMA_MODEL (default qwen2.5-coder:3b)
+make poc SAMPLE=01-payroll       # = uv run --project engine python engine/poc.py samples/01-payroll
+make poc-all                     # every sample
 ```
+
+`poc.py --translation FILE` checks a given Python file instead of calling the model. It is for testing the harness only and never counts as a translation result.
 
 If a `make` target doesn't exist yet, create it in the `Makefile` instead of running long ad-hoc commands repeatedly.
 
@@ -81,6 +90,13 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 - `ruff` for lint and formatting
 - `pytest`; put unit tests for the parser and type mapping next to the code they test, in `engine/tests/`
 - `httpx` for calls to Ollama; no LangChain or other heavy LLM frameworks
+
+**Translated Python (output style)**
+- Procedural: one function per COBOL paragraph, named in snake_case after the paragraph, and working storage as module-level variables. No classes or dataclasses. This is set in the prompt `translate_python.md`.
+
+**Samples (`samples/NN-name/`)**
+- Each sample has `program.cbl`, `input.txt` and `expected_output.txt`. The programs are written for this repo, so there is no licence question.
+- `expected_output.txt` is the output of GnuCOBOL, checked by hand against an independent calculation when the sample is added
 
 **PHP (`app/`), custom with no framework**
 - PHP 8.3, `declare(strict_types=1);`, PSR-12, PSR-4 autoloading through Composer
@@ -109,11 +125,10 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 
 ## Open decisions (ask before assuming)
 
-- Python output style: procedural or idiomatic (dataclasses / classes)?
 - PHP output style (translated code): plain procedural scripts or classes?
 - UI: pure vanilla JS, or add htmx for interactivity without a build step?
 - File I/O: emulate fixed-width sequential files, or translate them to CSV/DB?
 - Which Ollama models go into the first benchmark? (depends on local GPU/RAM)
-- Where do realistic sample programs come from, and what licence do they have?
+- Beyond our own small samples: where do realistic, larger programs come from (for the benchmark), and what licence do they have?
 
 When one is decided, move it into the relevant section above and delete it from this list.
