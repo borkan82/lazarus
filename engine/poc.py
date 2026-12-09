@@ -1,16 +1,19 @@
 """Phase 1 proof of concept: translate one COBOL sample to Python and prove it.
 
-    python engine/poc.py samples/01-payroll
+    python engine/poc.py samples/01-payroll [--max-attempts 3]
 
 Steps:
   1. read the COBOL, reject unsupported constructs, map PIC types by rules
   2. run the original COBOL in the gnucobol sandbox; it must match expected_output.txt
   3. ask Ollama for a Python translation (temperature 0, fixed seed)
-  4. run the translation in the python sandbox on the same input and compare
+  4. run it in the python sandbox on the same input and compare with the COBOL output;
+     on a crash or a difference, send the error back to the model and try again,
+     up to --max-attempts translations in total
 
-The translation and a JSON record (model, prompt version, seed, result) are
-written to .work/<sample>/. A translation counts as passed only when step 4
-gives identical output.
+Everything is written to .work/<sample>/: translated.py (the last attempt),
+attempt_N.py and llm_response_N.md for every attempt, and translation.json
+(model, prompt versions, seed, every attempt, result). A translation counts as
+passed only when the equivalence check of its last attempt passes.
 
 Exit codes: 0 = equivalent, 1 = not equivalent, 2 = could not run the check.
 """
@@ -29,13 +32,19 @@ from typing import Any
 
 from engine.cobol.data_division import read_program, render_type_table
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
-from engine.llm.ollama_client import DEFAULT_URL, OllamaClient, OllamaError
+from engine.llm.ollama_client import DEFAULT_URL, Generation, OllamaClient, OllamaError
 from engine.runtime import cobol_runtime
 from engine.translate.python_target import (
     TranslationError,
     build_translation_prompt,
-    extract_python_code,
+    repair_prompt,
     translation_prompt,
+)
+from engine.translate.repair_loop import (
+    Attempt,
+    LoopResult,
+    clean_stderr,
+    translate_until_equivalent,
 )
 from engine.verify.diff import diff_outputs
 from engine.verify.sandbox import RunResult, Sandbox, SandboxError
@@ -47,6 +56,8 @@ RUNTIME_FILE = Path(cobol_runtime.__file__)  # copied next to every translation
 
 DEFAULT_MODEL = "qwen2.5-coder:3b"
 DEFAULT_SEED = 42
+DEFAULT_MAX_ATTEMPTS = 3
+SPACE_NOTE = "spaces are shown as ·"
 
 EXIT_PASS, EXIT_FAIL, EXIT_ERROR = 0, 1, 2
 
@@ -73,11 +84,20 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--ollama-url", default=os.environ.get("OLLAMA_URL", DEFAULT_URL))
     parser.add_argument(
+        "--max-attempts",
+        type=int,
+        default=int(os.environ.get("MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS)),
+        help="translations in total: the first one plus repairs (default %(default)s)",
+    )
+    parser.add_argument(
         "--translation",
         type=Path,
         help="check this Python file instead of asking the model (for testing the harness)",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.max_attempts < 1:
+        parser.error("--max-attempts must be at least 1")
+    return args
 
 
 def run(args: argparse.Namespace) -> int:
@@ -109,8 +129,9 @@ def run(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     print("  ✓ COBOL output matches expected_output.txt")
 
-    work_dir = WORK_DIR / name
-    work_dir.mkdir(parents=True, exist_ok=True)
+    work_dir = _fresh_work_dir(name)
+    task, repair = translation_prompt(), repair_prompt()
+    task_text = build_translation_prompt(task, cobol_source=source, type_table=type_table)
     record: dict[str, Any] = {
         "sample": name,
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
@@ -119,65 +140,152 @@ def run(args: argparse.Namespace) -> int:
         "runtime_sha256": hashlib.sha256(RUNTIME_FILE.read_bytes()).hexdigest(),
     }
 
-    _step(3, "Translating to Python")
+    def run_code(code: str) -> RunResult:
+        (work_dir / "translated.py").write_text(code, encoding="utf-8")
+        shutil.copyfile(RUNTIME_FILE, work_dir / RUNTIME_FILE.name)
+        return sandbox.run_python(name, stdin)
+
+    def on_attempt(attempt: Attempt) -> None:
+        number = attempt.number
+        (work_dir / f"llm_response_{number}.md").write_text(
+            attempt.generation.text, encoding="utf-8"
+        )
+        if attempt.code is not None:
+            (work_dir / f"attempt_{number}.py").write_text(attempt.code, encoding="utf-8")
+        verdict = "✓ equivalent" if attempt.passed else "✗ " + _short_failure(attempt)
+        timing = (
+            f"{attempt.generation.output_tokens} tokens in {attempt.generation.duration_s:.0f} s"
+        )
+        print(f"  attempt {number} ({_prompt_of(attempt)}, {timing}): {verdict}")
+
     if args.translation is not None:
+        _step(3, "Checking a given Python file (no model call)")
         code = _read(args.translation).decode("utf-8")
         record.update(model="manual", source_file=str(args.translation))
-        print(f"  using {args.translation} (no model call)")
+        manual = Generation(f"```python\n{code}```", "manual", 0, 0, 0.0)
+        result = translate_until_equivalent(
+            task_prompt=task,
+            task_text=task_text,
+            repair_prompt=repair,
+            reference_output=cobol.stdout,
+            generate=lambda _prompt: manual,
+            run=run_code,
+            max_attempts=1,
+            on_attempt=on_attempt,
+        )
     else:
-        prompt = translation_prompt()
-        text = build_translation_prompt(prompt, cobol_source=source, type_table=type_table)
-        print(f"  model {args.model}, prompt {prompt.label}, seed {args.seed}, temperature 0")
-        with OllamaClient(args.ollama_url) as client:
-            generation = client.generate(model=args.model, prompt=text, seed=args.seed)
-        (work_dir / "llm_response.md").write_text(generation.text, encoding="utf-8")
+        _step(3, f"Translating to Python and checking (up to {args.max_attempts} attempts)")
+        print(
+            f"  model {args.model}, seed {args.seed}, temperature 0, prompts {task.label}"
+            f" / {repair.label}"
+        )
         record.update(
-            model=generation.model,
-            prompt_name=prompt.name,
-            prompt_version=prompt.version,
-            prompt_sha256=prompt.sha256,
+            model=args.model,
+            prompt_name=task.name,
+            prompt_version=task.version,
+            prompt_sha256=task.sha256,
+            repair_prompt_name=repair.name,
+            repair_prompt_version=repair.version,
+            repair_prompt_sha256=repair.sha256,
             seed=args.seed,
             temperature=0.0,
-            prompt_tokens=generation.prompt_tokens,
-            output_tokens=generation.output_tokens,
-            llm_duration_s=round(generation.duration_s, 2),
+            max_attempts=args.max_attempts,
         )
-        print(f"  {generation.output_tokens} tokens in {generation.duration_s:.1f} s")
-        code = extract_python_code(generation.text)
-    (work_dir / "translated.py").write_text(code, encoding="utf-8")
-    shutil.copyfile(RUNTIME_FILE, work_dir / RUNTIME_FILE.name)
+        with OllamaClient(args.ollama_url) as client:
+            result = translate_until_equivalent(
+                task_prompt=task,
+                task_text=task_text,
+                repair_prompt=repair,
+                reference_output=cobol.stdout,
+                generate=lambda text: client.generate(
+                    model=args.model, prompt=text, seed=args.seed
+                ),
+                run=run_code,
+                max_attempts=args.max_attempts,
+                on_attempt=on_attempt,
+            )
 
-    _step(4, "Running the Python translation in the python sandbox")
-    python = sandbox.run_python(name, stdin)
-    result_diff = diff_outputs(
-        cobol.stdout, python.stdout, expected_label="COBOL", actual_label="Python"
-    )
-    passed = python.ok and result_diff is None
+    _write_record(work_dir, record, result)
+    return _report(name, work_dir, result)
+
+
+def _fresh_work_dir(name: str) -> Path:
+    work_dir = WORK_DIR / name
+    work_dir.mkdir(parents=True, exist_ok=True)
+    for pattern in ("attempt_*.py", "llm_response*.md", "translated.py", "translation.json"):
+        for old in work_dir.glob(pattern):
+            old.unlink()
+    return work_dir
+
+
+def _write_record(work_dir: Path, record: dict[str, Any], result: LoopResult) -> None:
+    final = result.final
     record.update(
-        status="passed" if passed else "failed",
-        python_returncode=python.returncode,
-        python_timed_out=python.timed_out,
-        diff=result_diff,
+        status="passed" if result.passed else "failed",
+        attempts_used=len(result.attempts),
+        passed_on_attempt=final.number if result.passed else None,
+        attempts=[_attempt_record(attempt) for attempt in result.attempts],
     )
+    if record.get("model") not in (None, "manual"):
+        record["model"] = final.generation.model
     (work_dir / "translation.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8"
     )
 
+
+def _attempt_record(attempt: Attempt) -> dict[str, Any]:
+    generation = attempt.generation
+    entry: dict[str, Any] = {
+        "number": attempt.number,
+        "prompt": _prompt_of(attempt),
+        "prompt_tokens": generation.prompt_tokens,
+        "output_tokens": generation.output_tokens,
+        "llm_duration_s": round(generation.duration_s, 2),
+        "passed": attempt.passed,
+    }
+    if attempt.extract_error is not None:
+        entry["extract_error"] = attempt.extract_error
+    if attempt.result is not None:
+        entry.update(
+            python_returncode=attempt.result.returncode,
+            python_timed_out=attempt.result.timed_out,
+        )
+    if not attempt.passed:
+        entry["failure"] = attempt.failure()
+    return entry
+
+
+def _report(name: str, work_dir: Path, result: LoopResult) -> int:
     print()
-    if passed:
-        print(f"✅ {name}: Python output is identical to COBOL")
+    final = result.final
+    if result.passed:
+        print(
+            f"✅ {name}: Python output is identical to COBOL "
+            f"(attempt {final.number} of {len(result.attempts)})"
+        )
         print(f"  {work_dir / 'translated.py'}")
         return EXIT_PASS
-    print(f"❌ {name}: Python output differs from COBOL ({SPACE_NOTE})")
-    if not python.ok:
-        _show_failure("Python", python)
-    if result_diff is not None:
-        print(_indent(result_diff))
+    print(f"❌ {name}: not equivalent after {len(result.attempts)} attempt(s) ({SPACE_NOTE})")
+    print(_indent(final.failure()))
     print(f"  {work_dir / 'translated.py'}")
     return EXIT_FAIL
 
 
-SPACE_NOTE = "spaces are shown as ·"
+def _prompt_of(attempt: Attempt) -> str:
+    return "manual" if attempt.generation.model == "manual" else attempt.prompt_label
+
+
+def _short_failure(attempt: Attempt) -> str:
+    if attempt.extract_error is not None:
+        return "no usable code block"
+    if attempt.result is None:
+        return "not run"
+    if attempt.result.timed_out:
+        return "timed out"
+    if attempt.result.returncode != 0:
+        lines = clean_stderr(attempt.result.stderr).strip().splitlines()
+        return f"crashed: {lines[-1].strip()[:120] if lines else 'no error output'}"
+    return "output differs"
 
 
 def _read(path: Path) -> bytes:
@@ -188,7 +296,7 @@ def _read(path: Path) -> bytes:
 
 
 def _step(number: int, title: str) -> None:
-    print(f"[{number}/4] {title}")
+    print(f"[{number}/3] {title}")
 
 
 def _indent(text: str) -> str:

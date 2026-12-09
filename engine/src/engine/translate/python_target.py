@@ -7,6 +7,7 @@ import re
 from engine.llm.prompts import Prompt, load_prompt
 
 PROMPT_NAME = "translate_python"
+REPAIR_PROMPT_NAME = "repair_python"
 
 _FENCE = re.compile(r"```[ \t]*(?P<lang>[A-Za-z0-9_+-]*)[ \t]*\n(?P<code>.*?)```", re.DOTALL)
 
@@ -17,6 +18,10 @@ class TranslationError(ValueError):
 
 def translation_prompt() -> Prompt:
     return load_prompt(PROMPT_NAME)
+
+
+def repair_prompt() -> Prompt:
+    return load_prompt(REPAIR_PROMPT_NAME)
 
 
 def build_translation_prompt(prompt: Prompt, *, cobol_source: str, type_table: str) -> str:

@@ -1,6 +1,6 @@
 ---
 name: translate_python
-version: 2
+version: 3
 ---
 Translate the COBOL program at the end into one Python 3.12 program. For the
 same standard input, the Python program must write exactly the same standard
@@ -13,14 +13,16 @@ nothing else.
 
 Do all COBOL data handling with the module `cobol_runtime`, which is already
 installed. Never write your own formatting, padding, rounding or parsing code.
-Every PIC argument is the quoted PIC string from the data type table.
+Every PIC argument is the quoted PIC string from the data type table, copied
+exactly, including any words after it such as "LEADING SEPARATE".
 
 - `store(value, pic, rounded=False) -> Decimal`: the value a numeric item holds
   after MOVE, COMPUTE, ADD, SUBTRACT, MULTIPLY or DIVIDE. Use rounded=True only
-  when the COBOL statement says ROUNDED.
+  when the COBOL statement says ROUNDED. Only for plain numeric PICs (made of
+  9, S and V); never for a PIC with Z , . - + $.
 - `text(value, pic) -> str`: the value a text (PIC X / A) item holds.
 - `edit(value, pic) -> str`: the value a numeric edited item (PIC with Z , . -
-  + $) holds after a MOVE of a number.
+  + $) holds after a MOVE of a number. Every MOVE into such an item uses edit().
 - `raw(value, pic) -> str`: a plain numeric item's characters, for use inside a
   DISPLAY of a group or record.
 - `show(value, pic) -> str`: a plain numeric item when DISPLAY names that item
@@ -37,7 +39,8 @@ Every PIC argument is the quoted PIC string from the data type table.
 1. Procedural style. One function per paragraph, named in snake_case
    (MAIN-PARA becomes main_para). Every data item is a module-level variable
    in snake_case (WS-TOTAL becomes ws_total), set at the top of the program to
-   its initial VALUE. Functions that change variables declare them `global`.
+   its initial VALUE. A function that assigns to any of these variables, also
+   through unpack, must name every one of them in a `global` line at its top.
    Start the first paragraph from `if __name__ == "__main__":`.
 2. Numbers are decimal.Decimal, never float. Write constants as strings:
    Decimal("1.5"). Integers like 40 or 100 may stay plain ints.
