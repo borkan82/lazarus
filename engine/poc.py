@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,6 +30,7 @@ from typing import Any
 from engine.cobol.data_division import read_program, render_type_table
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
 from engine.llm.ollama_client import DEFAULT_URL, OllamaClient, OllamaError
+from engine.runtime import cobol_runtime
 from engine.translate.python_target import (
     TranslationError,
     build_translation_prompt,
@@ -41,6 +43,7 @@ from engine.verify.sandbox import RunResult, Sandbox, SandboxError
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLES_DIR = REPO_ROOT / "samples"
 WORK_DIR = REPO_ROOT / ".work"
+RUNTIME_FILE = Path(cobol_runtime.__file__)  # copied next to every translation
 
 DEFAULT_MODEL = "qwen2.5-coder:3b"
 DEFAULT_SEED = 42
@@ -113,6 +116,7 @@ def run(args: argparse.Namespace) -> int:
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "target": "python",
+        "runtime_sha256": hashlib.sha256(RUNTIME_FILE.read_bytes()).hexdigest(),
     }
 
     _step(3, "Translating to Python")
@@ -141,6 +145,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"  {generation.output_tokens} tokens in {generation.duration_s:.1f} s")
         code = extract_python_code(generation.text)
     (work_dir / "translated.py").write_text(code, encoding="utf-8")
+    shutil.copyfile(RUNTIME_FILE, work_dir / RUNTIME_FILE.name)
 
     _step(4, "Running the Python translation in the python sandbox")
     python = sandbox.run_python(name, stdin)

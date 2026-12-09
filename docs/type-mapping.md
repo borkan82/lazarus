@@ -36,6 +36,20 @@ Never `float`, for money or anything else.
 `ROUND_HALF_EVEN` (banker's rounding) and `float` both give wrong results.
 Sample `01-payroll` has a case that catches this: 416.245 must become 416.25.
 
+### Runtime helpers
+
+`engine/src/engine/runtime/cobol_runtime.py` implements these rules for the
+translated programs: `store`, `text`, `edit`, `raw`, `show`, `accept`,
+`unpack`, `same` and `display`. It uses the standard library only.
+`poc.py` copies it next to every translation in `.work/<sample>/`, and each
+translation record stores its SHA-256. Its edge cases were measured
+against GnuCOBOL 3.1.2 (see `engine/tests/test_cobol_runtime.py`):
+
+- `DISPLAY` of a numeric item on its own shows the decimal point and a sign: `001.50`, `-001.50`. Use `show()`.
+- Inside a group the item's stored characters are shown, with an overpunched sign: `0015p` = -1.50. Use `raw()`.
+- `ACCEPT` at end of input gives spaces.
+- A numeric field that holds non-digits (e.g. `END`) is kept as `InvalidNumeric`. It raises only when used, never giving a garbage value.
+
 ## Unsupported for now
 
 These fail with `UnsupportedConstructError` ("unsupported construct: …"):

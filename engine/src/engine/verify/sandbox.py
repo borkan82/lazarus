@@ -44,9 +44,15 @@ class Sandbox:
         return self._run("gnucobol", ["run-cobol", f"/samples/{_check(sample)}/program.cbl"], stdin)
 
     def run_python(self, work: str, stdin: bytes) -> RunResult:
-        """Run ``.work/<work>/translated.py`` in the python sandbox."""
+        """Run ``.work/<work>/translated.py`` in the python sandbox.
+
+        ``-E -s`` ignores PYTHON* variables and user site-packages but, unlike
+        ``-I``, keeps the script's own (read-only) directory on ``sys.path`` so
+        the translation can import ``cobol_runtime`` copied next to it.
+        """
         script = f"/work/{_check(work)}/translated.py"
-        return self._run("python", ["timeout", str(RUN_TIMEOUT_S), "python", "-I", script], stdin)
+        command = ["timeout", str(RUN_TIMEOUT_S), "python", "-E", "-s", script]
+        return self._run("python", command, stdin)
 
     def _run(self, service: str, args: list[str], stdin: bytes) -> RunResult:
         command = [
