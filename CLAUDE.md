@@ -1,0 +1,119 @@
+# CLAUDE.md — cobol-modernizer
+
+## What this project is
+
+A self-hosted **COBOL modernization assistant**. It takes legacy COBOL programs and:
+
+1. **Explains** them in plain language
+2. **Translates** them into **Python** and **PHP**
+3. **Proves** each translation with equivalence tests: the same input must give the same output as the original COBOL
+4. **Benchmarks** local LLMs (Ollama) on COBOL understanding and translation
+
+Everything runs locally. No source code is sent to external APIs.
+
+Full design: `docs/architecture.md`. Read it before any change that touches architecture.
+
+## Current phase
+
+**Phase 1 — CLI proof of concept (Python target only)**
+
+Goal: `python engine/poc.py samples/01-<name>` translates one COBOL program to Python, runs both on the same input and reports ✅ or a diff.
+
+In scope now:
+- `docker-compose.yml` with `ollama` and `gnucobol`
+- `sandboxes/gnucobol/Dockerfile`
+- `engine/poc.py`: a single script, no framework
+- 3–5 sample programs in `samples/` with input and expected output
+
+Do **not** build yet: the web app, the FastAPI service, the database, the PHP target or the benchmark runner. Do not add them until Phase 1 works and I ask for the next phase.
+
+Update this section when a phase is finished.
+
+## Architecture (target state)
+
+| Part | Tech | Folder |
+|---|---|---|
+| Custom web UI + public REST API + job orchestration | PHP 8.3 (no framework), vanilla HTML/CSS/JS | `app/` |
+| Job worker | Python, consumes the Redis queue | `engine/` |
+| AI engine: parse, chunk, explain, translate, verify, score | Python 3.12, FastAPI | `engine/` |
+| LLM runtime | Ollama | container |
+| Execution sandboxes | Docker: `gnucobol`, `python`, `php` | `sandboxes/` |
+| Storage | PostgreSQL | container |
+| Queue / cache | Redis | container |
+| Benchmark corpus | `.cbl` + test cases | `samples/` |
+
+Data flow: PHP web app → job pushed to a Redis queue → Python worker / FastAPI engine → Ollama + sandboxes → results in PostgreSQL → PHP web app reads and shows them (the UI polls the job status).
+
+The web app is **custom, with no framework**: no Symfony, no Laravel, no Slim. Use small, well-chosen Composer packages only where writing it yourself makes no sense (e.g. `vlucas/phpdotenv`, `predis/predis`); ask before adding anything else.
+
+Pipeline: parse → resolve COPY books → chunk → explain → map types → translate → verify → repair loop (max N attempts) → score.
+
+## Commands
+
+```bash
+make up          # docker compose up -d
+make down
+make test        # pytest (engine) + phpunit (app)
+make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app)
+make bench       # run the benchmark (Phase 4+)
+
+# Phase 1
+docker compose exec ollama ollama pull qwen2.5-coder:7b
+python engine/poc.py samples/01-<name>
+```
+
+If a `make` target doesn't exist yet, create it in the `Makefile` instead of running long ad-hoc commands repeatedly.
+
+## Rules that must not be broken
+
+- **No float for money or decimals.** Use `decimal.Decimal` in Python and `bcmath` strings in PHP. COBOL `V`, `COMP-3` and signed numerics must keep exact precision.
+- **Map types with rules first.** PIC clauses go through `engine/src/engine/cobol/datatypes.py`. The LLM never decides types on its own. The reference table is in `docs/type-mapping.md`.
+- **A translation counts as done only when its equivalence tests pass.** Never mark one correct based on the LLM's own claim or on reading the code.
+- **Generated code runs only inside the sandbox containers**, never on the host.
+- **Prompts are versioned files** in `engine/src/engine/llm/prompts/`. Change a prompt by editing the file and bumping its version, never by inlining prompt text in code. Store the prompt version with every translation.
+- **Outputs are deterministic** for tests and benchmarks: `temperature=0` and a fixed seed where the model supports it.
+- **Never edit `expected_output` files in `samples/` to make a test pass.** If the expected output looks wrong, stop and ask me.
+
+## Code conventions
+
+**Python (`engine/`)**
+- Python 3.12, full type hints, `mypy --strict` clean
+- `ruff` for lint and formatting
+- `pytest`; put unit tests for the parser and type mapping next to the code they test, in `engine/tests/`
+- `httpx` for calls to Ollama; no LangChain or other heavy LLM frameworks
+
+**PHP (`app/`), custom with no framework**
+- PHP 8.3, `declare(strict_types=1);`, PSR-12, PSR-4 autoloading through Composer
+- One entry point, `app/public/index.php`, with a small custom router (`src/Http/Router.php`) that maps method + path to controller methods
+- Thin controllers in `src/Controller/`; logic in `src/Service/`; database access in `src/Repository/`
+- Simple constructor injection wired in a single `src/bootstrap.php`; no service container library
+- PDO with prepared statements only; never concatenate SQL strings
+- Plain SQL migrations in `app/migrations/NNN_description.sql`, applied by a small `bin/migrate.php` script; never edit the schema by hand
+- Views are plain PHP templates in `app/templates/`, and every output is escaped through an `e()` helper (`htmlspecialchars`)
+- Security basics: CSRF token on every form, size and type checks on uploaded `.cbl` files, no user input in shell commands
+- Frontend: vanilla HTML/CSS/JS in `app/public/assets/`, with no build step and no frontend framework; `fetch()` calls the PHP JSON API
+- PHPUnit; PHPStan at level 8
+
+**General**
+- Small, focused commits in conventional style (`feat:`, `fix:`, `test:`, `docs:`)
+- Secrets live only in `.env`, never committed. Keep `.env.example` up to date.
+- Write comments and docs in English
+
+## How to work in this repo
+
+1. For anything bigger than a small fix, outline the plan in a few lines before writing code.
+2. Write or extend tests along with the code, not afterwards.
+3. Run `make lint` and `make test` before saying a task is done, and report the result honestly, including failures.
+4. If a COBOL construct isn't supported yet (`REDEFINES`, `COMP-3`, report writer, etc.), fail with a clear "unsupported construct" error. Never translate it silently into something approximate.
+5. When something is ambiguous, ask instead of guessing, especially about the open decisions below.
+
+## Open decisions (ask before assuming)
+
+- Python output style: procedural or idiomatic (dataclasses / classes)?
+- PHP output style (translated code): plain procedural scripts or classes?
+- UI: pure vanilla JS, or add htmx for interactivity without a build step?
+- File I/O: emulate fixed-width sequential files, or translate them to CSV/DB?
+- Which Ollama models go into the first benchmark? (depends on local GPU/RAM)
+- Where do realistic sample programs come from, and what licence do they have?
+
+When one is decided, move it into the relevant section above and delete it from this list.
