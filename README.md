@@ -1,3 +1,5 @@
+<img width="1348" height="753" alt="image" src="https://github.com/user-attachments/assets/6b3e4cb5-bd29-45f8-910b-b630a6268b24" />
+
 # COBOL Modernization Assistant
 
 > Working name: **cobol-modernizer**
