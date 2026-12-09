@@ -413,7 +413,7 @@ def _render_item(item: DataItem, start: int, depth: int, lines: list[str]) -> No
     if item.occurs:
         head += f" OCCURS {item.occurs} (a list of {item.occurs}, each {item.size} chars)"
     if item.pic is not None:
-        head += f" PIC {item.pic.picture}: {item.pic.describe()}"
+        head += f' PIC "{item.pic.runtime_spec}": {item.pic.describe()}'
     else:
         head += f": group of {item.size} chars, displayed as its children joined"
     if item.value is not None:

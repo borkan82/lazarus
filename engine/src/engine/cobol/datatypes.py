@@ -93,6 +93,13 @@ class PicType:
         return self.digits - self.scale
 
     @property
+    def runtime_spec(self) -> str:
+        """The PIC string cobol_runtime expects, sign clause included when not the default."""
+        if self.sign in (SignPosition.NONE, SignPosition.TRAILING):
+            return self.picture
+        return f"{self.picture} {self.sign.value.upper()}"
+
+    @property
     def python_type(self) -> str:
         return "Decimal" if self.category is Category.NUMERIC else "str"
 

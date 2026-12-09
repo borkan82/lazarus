@@ -9,9 +9,11 @@ from __future__ import annotations
 import io
 from collections.abc import Callable
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
+from engine.cobol.data_division import read_program
 from engine.cobol.datatypes import Category, SignPosition, parse_pic
 from engine.runtime import cobol_runtime as rt
 
@@ -232,6 +234,17 @@ def test_runtime_pic_agrees_with_datatypes(spec: str) -> None:
     assert runtime.scale == rules.scale
     assert runtime.digits == (rules.digits if rules.category is not Category.ALPHANUMERIC else 0)
     assert runtime.signed == rules.signed
+
+
+@pytest.mark.parametrize("sample", ["01-payroll", "02-savings", "03-invoice"])
+def test_runtime_accepts_every_spec_the_type_table_shows(sample: str) -> None:
+    source = (Path(__file__).resolve().parents[2] / "samples" / sample / "program.cbl").read_text()
+    stack = list(read_program(source))
+    while stack:
+        item = stack.pop()
+        stack.extend(item.children)
+        if item.pic is not None:
+            assert rt.pic(item.pic.runtime_spec).size == item.pic.size, item.name
 
 
 def test_runtime_sign_clause_agrees_with_datatypes() -> None:

@@ -1,72 +1,161 @@
 ---
 name: translate_python
-version: 1
+version: 2
 ---
-Translate the COBOL program below into one Python 3.12 program. For the same
-standard input, the Python program must write exactly the same standard output,
-byte for byte, as the COBOL program.
+Translate the COBOL program at the end into one Python 3.12 program. For the
+same standard input, the Python program must write exactly the same standard
+output, byte for byte.
 
-Rules:
+Reply with one complete Python program in a single ```python code block and
+nothing else.
 
-1. Reply with one complete Python program in a single ```python code block and
-   nothing else.
-2. Use only the Python standard library.
-3. Procedural style. Write one function per COBOL paragraph, named after the
-   paragraph in snake_case (MAIN-PARA becomes main_para). Every data item is a
-   module-level variable named after the item in snake_case (WS-TOTAL becomes
-   ws_total). Functions change them with `global`. Start the first paragraph
-   from `if __name__ == "__main__":`.
-4. Never use float. Every numeric item is a decimal.Decimal. Write numeric
-   constants as strings: Decimal("1.5"), never Decimal(1.5) or 1.5.
-5. The data type table below was made by fixed rules. Follow it exactly: do
-   not change any size, number of digits, decimal places or sign.
-6. Items without a VALUE start as Decimal("0") (numeric) or spaces (text).
-   VALUE ZERO / ZEROS means 0, VALUE SPACE / SPACES means all spaces.
-7. Storing a value in a numeric item (MOVE, COMPUTE, ADD, SUBTRACT, MULTIPLY,
-   DIVIDE, ACCEPT):
-   - cut extra decimal places toward zero with
-     value.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_DOWN);
-     with ROUNDED use rounding=ROUND_HALF_UP instead;
-   - drop integer digits beyond the item's integer digits (keep the low-order
-     digits);
-   - an unsigned item keeps only the absolute value.
-   Compute the whole COMPUTE expression with full Decimal precision first and
-   round or cut only when storing the result.
-8. ACCEPT item reads one line of standard input without the newline, padded on
-   the right with spaces or cut to the item's size. For a group item, split the
-   line at the character positions in the table and give each child its piece.
-   A numeric field read from text has an implied decimal point: "04550" in a
-   PIC 9(3)V99 field is Decimal("45.50"). With a leading separate sign the first
-   character is "+" or "-".
-9. DISPLAY writes its operands joined without separators, then one newline. A
-   text item is shown padded with spaces to its size. A group item is shown as
-   the text of all its children (FILLER included) joined, each at its exact
-   size. A numeric edited item is shown as the text it holds.
-10. Moving a number to a numeric edited item formats it with the item's edit
-    mask. Write one helper `edit(value: Decimal, mask: str) -> str` and use it
-    for every numeric edited item. Mask symbols:
-    - 9: always a digit;
-    - Z: a digit, but a leading zero (left of the first non-zero digit and left
-      of the decimal point) becomes a space;
-    - , : printed as "," only when a digit is printed to its left, otherwise a
-      space;
-    - . : the decimal point;
-    - a single "-" first or last: "-" when the value is negative, else a space;
-    - a single "+" first or last: "+" or "-";
-    - a single "$" first: "$".
-    The value is first cut to the mask's digits like rule 7 (no sign is kept
-    unless the mask has "-" or "+"). Examples: mask "ZZZ,ZZ9.99" shows 1234.5
-    as "  1,234.50" and 7 as "      7.00"; mask "-ZZ9" shows -3 as "-  3" and 12
-    as "  12".
-11. Comparing a text item with a literal pads the shorter one with spaces. A
-    level-88 condition is true when its parent item equals the condition's
-    value; SET condition TO TRUE moves that value into the parent.
-12. PERFORM paragraph calls the function. PERFORM UNTIL c ... END-PERFORM is
-    `while not c:`. PERFORM VARYING x FROM a BY b UNTIL c: set x to a, then
-    `while not c:` run the body and add b to x (storing x by rule 7).
-    STOP RUN ends the program with sys.exit(0).
+## The runtime
 
-Data type table (positions are 1-based and inclusive, within the 01 record):
+Do all COBOL data handling with the module `cobol_runtime`, which is already
+installed. Never write your own formatting, padding, rounding or parsing code.
+Every PIC argument is the quoted PIC string from the data type table.
+
+- `store(value, pic, rounded=False) -> Decimal`: the value a numeric item holds
+  after MOVE, COMPUTE, ADD, SUBTRACT, MULTIPLY or DIVIDE. Use rounded=True only
+  when the COBOL statement says ROUNDED.
+- `text(value, pic) -> str`: the value a text (PIC X / A) item holds.
+- `edit(value, pic) -> str`: the value a numeric edited item (PIC with Z , . -
+  + $) holds after a MOVE of a number.
+- `raw(value, pic) -> str`: a plain numeric item's characters, for use inside a
+  DISPLAY of a group or record.
+- `show(value, pic) -> str`: a plain numeric item when DISPLAY names that item
+  itself.
+- `accept(size) -> str`: ACCEPT. Reads one line, padded or cut to `size` chars
+  (the item's size from the table).
+- `unpack(line, pic1, pic2, ...) -> list`: splits a record into the values of
+  its elementary fields, in table order. Numeric fields come back as Decimal.
+- `same(a, b) -> bool`: compares text like COBOL (the shorter side is padded).
+- `display(part1, part2, ...)`: DISPLAY. Joins the parts, writes one line.
+
+## Rules
+
+1. Procedural style. One function per paragraph, named in snake_case
+   (MAIN-PARA becomes main_para). Every data item is a module-level variable
+   in snake_case (WS-TOTAL becomes ws_total), set at the top of the program to
+   its initial VALUE. Functions that change variables declare them `global`.
+   Start the first paragraph from `if __name__ == "__main__":`.
+2. Numbers are decimal.Decimal, never float. Write constants as strings:
+   Decimal("1.5"). Integers like 40 or 100 may stay plain ints.
+3. Initial values: numeric items start as Decimal(0) unless they have a VALUE;
+   text items start as text("", pic) or text("VALUE", pic); numeric edited
+   items start as edit(0, pic).
+4. Every assignment to a COBOL item goes through the runtime:
+   `ws_total = store(ws_total + ws_gross, "9(7)V99")`, not `ws_total += ws_gross`.
+   Compute the whole expression first, then call store once.
+5. ACCEPT into a group: `rec = accept(size)` with the group's size, then
+   `a, b, c = unpack(rec, pic_a, pic_b, pic_c)` for its elementary children.
+6. DISPLAY of a group: one `display(...)` call with one part per child in
+   order. A text child is its variable; a FILLER is its VALUE as a literal,
+   padded to its size (FILLER PIC X(3) VALUE SPACES is "   "); a numeric edited
+   child is its variable; a plain numeric child is raw(variable, pic).
+7. Conditions: `IF A = 'END'` on text is `same(a, "END")`. Numeric comparisons
+   use Decimal directly. A level-88 condition is true when its parent item is
+   equal to the 88's VALUE; SET condition TO TRUE stores that VALUE in the parent.
+8. Control flow: PERFORM para calls the function. PERFORM UNTIL c ...
+   END-PERFORM is `while not c:`. PERFORM VARYING x FROM a BY b UNTIL c sets
+   x = store(a, pic), then `while not c:` runs the body and ends with
+   x = store(x + b, pic). EVALUATE TRUE / WHEN is if / elif / else.
+   STOP RUN is sys.exit(0).
+
+## Example
+
+COBOL:
+
+```cobol
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01  WS-REC.
+           05  IN-ITEM             PIC X(8).
+           05  IN-QTY              PIC 9(3).
+           05  IN-PRICE            PIC 9(3)V99.
+       01  WS-DONE                 PIC X       VALUE 'N'.
+       01  WS-SUM                  PIC 9(5)V99 VALUE ZERO.
+       01  WS-LINES                PIC 99      VALUE ZERO.
+       01  WS-LINE.
+           05  OUT-ITEM            PIC X(8).
+           05  FILLER              PIC X(2)    VALUE SPACES.
+           05  OUT-NO              PIC 99.
+           05  FILLER              PIC X       VALUE SPACE.
+           05  OUT-SUM             PIC ZZ,ZZ9.99.
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           PERFORM GET-REC
+           PERFORM UNTIL WS-DONE = 'Y'
+               ADD 1 TO WS-LINES
+               COMPUTE WS-SUM ROUNDED =
+                       WS-SUM + IN-QTY * IN-PRICE * 1.075
+               MOVE IN-ITEM  TO OUT-ITEM
+               MOVE WS-LINES TO OUT-NO
+               MOVE WS-SUM   TO OUT-SUM
+               DISPLAY WS-LINE
+               PERFORM GET-REC
+           END-PERFORM
+           DISPLAY 'LINES ' WS-LINES
+           STOP RUN.
+       GET-REC.
+           ACCEPT WS-REC
+           IF IN-ITEM = 'END'
+               MOVE 'Y' TO WS-DONE
+           END-IF.
+```
+
+Python:
+
+```python
+import sys
+from decimal import Decimal
+
+from cobol_runtime import accept, display, edit, raw, same, show, store, text, unpack
+
+ws_rec = text("", "X(16)")
+in_item = text("", "X(8)")
+in_qty = Decimal(0)
+in_price = Decimal(0)
+ws_done = text("N", "X")
+ws_sum = Decimal(0)
+ws_lines = Decimal(0)
+out_item = text("", "X(8)")
+out_no = Decimal(0)
+out_sum = edit(0, "ZZ,ZZ9.99")
+
+
+def main_para():
+    global ws_lines, ws_sum, out_item, out_no, out_sum
+    get_rec()
+    while not same(ws_done, "Y"):
+        ws_lines = store(ws_lines + 1, "99")
+        ws_sum = store(ws_sum + in_qty * in_price * Decimal("1.075"), "9(5)V99", rounded=True)
+        out_item = text(in_item, "X(8)")
+        out_no = store(ws_lines, "99")
+        out_sum = edit(ws_sum, "ZZ,ZZ9.99")
+        display(out_item, "  ", raw(out_no, "99"), " ", out_sum)
+        get_rec()
+    display("LINES ", show(ws_lines, "99"))
+    sys.exit(0)
+
+
+def get_rec():
+    global ws_rec, in_item, in_qty, in_price, ws_done
+    ws_rec = accept(16)
+    in_item, in_qty, in_price = unpack(ws_rec, "X(8)", "9(3)", "9(3)V99")
+    if same(in_item, "END"):
+        ws_done = text("Y", "X")
+
+
+if __name__ == "__main__":
+    main_para()
+```
+
+## Your task
+
+Data type table, made by fixed rules: do not change any size, digit count,
+decimal places or sign. Positions are 1-based and inclusive within the 01
+record.
 
 {{TYPE_TABLE}}
 

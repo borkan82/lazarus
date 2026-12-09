@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from engine.llm.prompts import PromptError, load_prompt
+from engine.runtime import cobol_runtime
 from engine.translate.python_target import (
     PROMPT_NAME,
     TranslationError,
@@ -20,6 +24,29 @@ def test_translate_prompt_is_versioned_and_has_placeholders() -> None:
     assert prompt.version >= 1
     assert prompt.placeholders == {"COBOL_SOURCE", "TYPE_TABLE"}
     assert prompt.label == f"{PROMPT_NAME}@v{prompt.version}"
+
+
+def test_prompt_example_matches_gnucobol(tmp_path: Path) -> None:
+    """The worked example in the prompt must be a correct translation.
+
+    The expected output was measured by running the example's COBOL in the
+    gnucobol sandbox with this input. This runs our own example code (not
+    model output) with the runtime, in a subprocess.
+    """
+    template = translation_prompt().template
+    example = template.split("```python\n", 1)[1].split("```", 1)[0]
+    (tmp_path / "example.py").write_text(example)
+    shutil.copyfile(cobol_runtime.__file__, tmp_path / "cobol_runtime.py")
+
+    result = subprocess.run(
+        [sys.executable, "-E", "-s", str(tmp_path / "example.py")],
+        input=b"WIDGET  00201250\nGADGET  00100999\nEND\n",
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.stderr == b""
+    assert result.stdout == b"WIDGET    01     26.88\nGADGET    02     37.62\nLINES 02\n"
 
 
 def test_render_fills_all_placeholders() -> None:

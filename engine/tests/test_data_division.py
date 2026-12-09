@@ -77,9 +77,9 @@ def test_type_table_shows_positions_and_types() -> None:
     items = read_program((SAMPLES / "01-payroll" / "program.cbl").read_text())
     table = render_type_table(items)
     assert table.startswith("WORKING-STORAGE SECTION")
-    assert "05 IN-HOURS [chars 21-25] PIC 9(3)V99: Decimal, unsigned" in table
-    assert "05 OUT-GROSS [chars 31-40] PIC ZZZ,ZZ9.99: str of exactly 10 chars" in table
-    assert "01 WS-EOF [chars 1-1] PIC X: str, fixed length 1" in table
+    assert '05 IN-HOURS [chars 21-25] PIC "9(3)V99": Decimal, unsigned' in table
+    assert '05 OUT-GROSS [chars 31-40] PIC "ZZZ,ZZ9.99": str of exactly 10 chars' in table
+    assert '01 WS-EOF [chars 1-1] PIC "X": str, fixed length 1' in table
     assert "initial VALUE 'N'" in table
 
 
@@ -89,7 +89,9 @@ def test_invoice_sample_sign_clause_and_condition() -> None:
     assert qty.name == "IN-QTY"
     assert qty.pic is not None
     assert qty.pic.sign is SignPosition.LEADING_SEPARATE
+    assert qty.pic.runtime_spec == "S9(3) LEADING SEPARATE"
     assert items[0].size == 17
+    assert '05 IN-QTY [chars 7-10] PIC "S9(3) LEADING SEPARATE"' in render_type_table(items)
 
     eof = items[1]
     assert eof.children[0].is_condition
