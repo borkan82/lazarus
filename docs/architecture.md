@@ -71,10 +71,12 @@ packages are allowed where writing it yourself makes no sense
 engine/poc.py  samples/01-payroll
    │
    ├─1─ read COBOL → reject unsupported constructs → PIC types by rules → type table
-   ├─2─ run the original in the gnucobol sandbox; must match expected_output.txt
+   ├─2─ run the original in the gnucobol sandbox on every test case;
+   │       each output must match the case's expected_output.txt
    ├─3─ Ollama: prompt (versioned file) + type table + source → Python
    │       temperature 0, fixed seed
-   └─4─ run the Python in the python sandbox on the same input → ✅ or a diff
+   └─4─ run the Python in the python sandbox on every case → ✅ or a diff;
+           on failure, repair with the error (stops early on identical code)
            result record in .work/<sample>/translation.json
 ```
 
@@ -183,7 +185,7 @@ cobol-modernizer/
 │   └── php/
 │
 ├── samples/ †                    # programs written for this repo
-│   ├── 01-payroll/ †             # program.cbl, input.txt, expected_output.txt
+│   ├── 01-payroll/ †             # program.cbl, cases/<NN-name>/{input,expected_output}.txt
 │   ├── 02-savings/ †
 │   └── 03-invoice/ †
 │
@@ -194,8 +196,8 @@ cobol-modernizer/
     └── benchmark-method.md
 ```
 
-Samples have one input and one expected output today. Several test cases per
-program (`cases/`) come with the verification harness.
+Each sample has several test cases in `cases/<NN-name>/` (`input.txt` +
+`expected_output.txt`). A translation passes only when every case passes.
 
 ---
 
@@ -302,18 +304,20 @@ per second" view.
 
 ## 9. Roadmap
 
-### Phase 1: CLI proof of concept (Python only), in progress
+### Phase 1: CLI proof of concept (Python only), closed on the tooling side
 - [x] Docker Compose: `ollama`, sandboxes `gnucobol` and `python`
 - [x] Rule-based PIC type mapping and DATA DIVISION reader (moved up from Phase 2)
 - [x] Automated equivalence check with a diff (moved up from Phase 2)
 - [x] 3 sample programs with input and expected output
 - [x] COBOL runtime helpers for translated Python
 - [x] Translate with one model, versioned prompt, deterministic settings
-- [ ] All samples pass with a local model
+- [x] Repair loop with early stop on identical code (moved up from Phase 2)
+- [ ] All samples pass with a local model. **Open:** `qwen2.5-coder:3b` passes none.
+      With the runtime it gets close (prompt v2: 4 of 5 payroll lines correct),
+      but it repeats its code instead of using the repair feedback.
 
-### Phase 2: Verification + PHP target
-- [ ] Several test cases per program (`cases/`)
-- [ ] Repair loop
+### Phase 2: Verification + PHP target, in progress
+- [x] Several test cases per program (`cases/`): 11 cases over 3 samples, covering empty input, boundaries, negative rounding and overflow
 - [ ] PHP target, `php` sandbox, PHP runtime (`bcmath`)
 - [ ] Explain step
 - [ ] 5 sample programs
@@ -344,11 +348,11 @@ per second" view.
 | Web app | Custom PHP 8.3, no framework |
 | Translated Python style | Procedural: one function per paragraph, module-level data, `cobol_runtime` helpers |
 | Phase 1 samples | Written for this repo (no licence question); `ACCEPT`/`DISPLAY` only |
-| Phase 1 model | `qwen2.5-coder:3b`; the dev machine has 4 GB of VRAM |
+| Translated PHP style | Procedural, the same as Python: one function per paragraph, `global` data, `cobol_runtime.php` with `bcmath` strings |
+| Model | `qwen2.5-coder:3b`; the dev machine has 4 GB of VRAM |
 
 ### Open questions
 
-- PHP output style (translated code): plain procedural scripts or classes?
 - UI: pure vanilla JS, or htmx for interactivity without a build step?
 - File I/O: emulate COBOL fixed-width sequential files, or translate them to CSV/DB?
 - Which Ollama models go into the first benchmark?

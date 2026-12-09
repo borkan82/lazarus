@@ -4,9 +4,10 @@
 
 Steps:
   1. read the COBOL, reject unsupported constructs, map PIC types by rules
-  2. run the original COBOL in the gnucobol sandbox; it must match expected_output.txt
+  2. run the original COBOL on every test case (samples/<name>/cases/*/input.txt);
+     each output must match that case's expected_output.txt
   3. ask Ollama for a Python translation (temperature 0, fixed seed)
-  4. run it in the python sandbox on the same input and compare with the COBOL output;
+  4. run it in the python sandbox on every case and compare with the COBOL output;
      on a crash or a difference, send the error back to the model and try again,
      up to --max-attempts translations in total
 
@@ -37,11 +38,13 @@ from engine.runtime import cobol_runtime
 from engine.translate.python_target import (
     TranslationError,
     build_translation_prompt,
+    extract_python_code,
     repair_prompt,
     translation_prompt,
 )
 from engine.translate.repair_loop import (
     Attempt,
+    Case,
     LoopResult,
     clean_stderr,
     translate_until_equivalent,
@@ -106,28 +109,34 @@ def run(args: argparse.Namespace) -> int:
         raise SandboxError(f"{args.sample} is not a directory directly under {SAMPLES_DIR}")
     name = sample_dir.name
     source = _read(sample_dir / "program.cbl").decode("utf-8")
-    stdin = _read(sample_dir / "input.txt")
-    expected = _read(sample_dir / "expected_output.txt")
+    case_dirs = sorted(path for path in (sample_dir / "cases").glob("*") if path.is_dir())
+    if not case_dirs:
+        raise SandboxError(f"no test cases in {sample_dir / 'cases'}")
 
     _step(1, "Reading the COBOL and mapping PIC types")
     type_table = render_type_table(read_program(source))
     print(_indent(type_table))
 
     sandbox = Sandbox(REPO_ROOT)
-    _step(2, "Running the original COBOL in the gnucobol sandbox")
-    cobol = sandbox.run_cobol(name, stdin)
-    if not cobol.ok:
-        _show_failure("COBOL", cobol)
-        return EXIT_ERROR
-    reference_diff = diff_outputs(
-        expected, cobol.stdout, expected_label="expected_output.txt", actual_label="COBOL"
-    )
-    if reference_diff is not None:
-        print("✗ The COBOL output does not match expected_output.txt.")
-        print("  Check the sample by hand; expected_output.txt is not changed by this tool.")
-        print(_indent(reference_diff))
-        return EXIT_ERROR
-    print("  ✓ COBOL output matches expected_output.txt")
+    _step(2, f"Running the original COBOL in the gnucobol sandbox ({len(case_dirs)} cases)")
+    cases: list[Case] = []
+    for case_dir in case_dirs:
+        stdin = _read(case_dir / "input.txt")
+        expected = _read(case_dir / "expected_output.txt")
+        cobol = sandbox.run_cobol(name, stdin)
+        if not cobol.ok:
+            _show_failure(f"COBOL, case {case_dir.name}", cobol)
+            return EXIT_ERROR
+        reference_diff = diff_outputs(
+            expected, cobol.stdout, expected_label="expected_output.txt", actual_label="COBOL"
+        )
+        if reference_diff is not None:
+            print(f"✗ Case {case_dir.name}: COBOL output does not match expected_output.txt.")
+            print("  Check the case by hand; expected_output.txt is not changed by this tool.")
+            print(_indent(reference_diff))
+            return EXIT_ERROR
+        cases.append(Case(case_dir.name, stdin, cobol.stdout))
+        print(f"  ✓ {case_dir.name}: COBOL output matches expected_output.txt")
 
     work_dir = _fresh_work_dir(name)
     task, repair = translation_prompt(), repair_prompt()
@@ -140,7 +149,7 @@ def run(args: argparse.Namespace) -> int:
         "runtime_sha256": hashlib.sha256(RUNTIME_FILE.read_bytes()).hexdigest(),
     }
 
-    def run_code(code: str) -> RunResult:
+    def run_code(code: str, stdin: bytes) -> RunResult:
         (work_dir / "translated.py").write_text(code, encoding="utf-8")
         shutil.copyfile(RUNTIME_FILE, work_dir / RUNTIME_FILE.name)
         return sandbox.run_python(name, stdin)
@@ -167,8 +176,9 @@ def run(args: argparse.Namespace) -> int:
             task_prompt=task,
             task_text=task_text,
             repair_prompt=repair,
-            reference_output=cobol.stdout,
+            cases=cases,
             generate=lambda _prompt: manual,
+            extract=extract_python_code,
             run=run_code,
             max_attempts=1,
             on_attempt=on_attempt,
@@ -196,10 +206,11 @@ def run(args: argparse.Namespace) -> int:
                 task_prompt=task,
                 task_text=task_text,
                 repair_prompt=repair,
-                reference_output=cobol.stdout,
+                cases=cases,
                 generate=lambda text: client.generate(
                     model=args.model, prompt=text, seed=args.seed
                 ),
+                extract=extract_python_code,
                 run=run_code,
                 max_attempts=args.max_attempts,
                 on_attempt=on_attempt,
@@ -224,6 +235,7 @@ def _write_record(work_dir: Path, record: dict[str, Any], result: LoopResult) ->
         status="passed" if result.passed else "failed",
         attempts_used=len(result.attempts),
         passed_on_attempt=final.number if result.passed else None,
+        stop_reason=result.stop_reason,
         attempts=[_attempt_record(attempt) for attempt in result.attempts],
     )
     if record.get("model") not in (None, "manual"):
@@ -245,11 +257,16 @@ def _attempt_record(attempt: Attempt) -> dict[str, Any]:
     }
     if attempt.extract_error is not None:
         entry["extract_error"] = attempt.extract_error
-    if attempt.result is not None:
-        entry.update(
-            python_returncode=attempt.result.returncode,
-            python_timed_out=attempt.result.timed_out,
-        )
+    if attempt.runs:
+        entry["cases"] = [
+            {
+                "case": run.case.name,
+                "passed": run.passed,
+                "returncode": run.result.returncode,
+                "timed_out": run.result.timed_out,
+            }
+            for run in attempt.runs
+        ]
     if not attempt.passed:
         entry["failure"] = attempt.failure()
     return entry
@@ -265,7 +282,10 @@ def _report(name: str, work_dir: Path, result: LoopResult) -> int:
         )
         print(f"  {work_dir / 'translated.py'}")
         return EXIT_PASS
-    print(f"❌ {name}: not equivalent after {len(result.attempts)} attempt(s) ({SPACE_NOTE})")
+    print(
+        f"❌ {name}: not equivalent after {len(result.attempts)} attempt(s), "
+        f"stopped: {result.stop_reason} ({SPACE_NOTE})"
+    )
     print(_indent(final.failure()))
     print(f"  {work_dir / 'translated.py'}")
     return EXIT_FAIL
@@ -278,14 +298,17 @@ def _prompt_of(attempt: Attempt) -> str:
 def _short_failure(attempt: Attempt) -> str:
     if attempt.extract_error is not None:
         return "no usable code block"
-    if attempt.result is None:
+    failed = attempt.failed_runs
+    if not failed:
         return "not run"
-    if attempt.result.timed_out:
-        return "timed out"
-    if attempt.result.returncode != 0:
-        lines = clean_stderr(attempt.result.stderr).strip().splitlines()
-        return f"crashed: {lines[-1].strip()[:120] if lines else 'no error output'}"
-    return "output differs"
+    first = failed[0]
+    summary = f"{len(failed)}/{len(attempt.runs)} cases failed, first {first.case.name}: "
+    if first.result.timed_out:
+        return summary + "timed out"
+    if first.result.returncode != 0:
+        lines = clean_stderr(first.result.stderr).strip().splitlines()
+        return summary + f"crashed: {lines[-1].strip()[:100] if lines else 'no error output'}"
+    return summary + "output differs"
 
 
 def _read(path: Path) -> bytes:

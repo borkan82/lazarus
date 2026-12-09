@@ -1,0 +1,4 @@
+EXACTLY FORTY          40.00      400.00
+JUST OVER              40.01      400.15
+OVERFLOW              999.99  479,970.20
+EMPLOYEES    3        TOTAL   480,770.35

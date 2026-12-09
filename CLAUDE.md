@@ -15,22 +15,23 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 1 — CLI proof of concept (Python target only)**
+**Phase 2 — Verification + PHP target**
 
-Goal: `python engine/poc.py samples/01-<name>` translates one COBOL program to Python, runs both on the same input and reports ✅ or a diff.
+Phase 1 (CLI proof of concept, Python target) is closed on the tooling side. `engine/poc.py` runs the full pipeline: type rules, sandboxes, runtime, repair loop with early stop, and equivalence diff. **Known gap:** no sample passes with `qwen2.5-coder:3b` yet. The model ignores repair feedback at temperature 0. This stays a goal, and Phase 2 work should not hide it.
 
-In scope now:
-- `docker-compose.yml` with `ollama` and the sandboxes `gnucobol` and `python` (the generated Python has to run in a sandbox too)
-- `sandboxes/gnucobol/Dockerfile`, `sandboxes/python/Dockerfile`
-- `engine/poc.py`: a single script, no framework
-- 3–5 sample programs in `samples/` with input and expected output
+In scope now, in this order:
+1. Several test cases per sample: `samples/NN-name/cases/<case>/input.txt` + `expected_output.txt`. A translation passes only when every case passes.
+2. PHP target: `php` sandbox (PHP 8.3 CLI with `bcmath`), `cobol_runtime.php`, versioned `translate_php.md` and repair prompt, the same repair loop
+3. Explain step: versioned `explain.md` prompt, summary per program and per paragraph
+4. Samples up to 5
 
-Phase 1 decisions:
-- Model for the proof of concept: `qwen2.5-coder:3b`. The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL, so 7B models don't fit on the GPU. The model can be changed with `OLLAMA_MODEL`.
+Decisions:
+- Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL, and Ollama in Docker currently falls back to the CPU (`cuInit` fails). Don't pull other models without asking.
 - Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
-- Phase 1 samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
+- Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
+- The repair loop stops early when a repair returns identical code.
 
-Do **not** build yet: the web app, the FastAPI service, the database, the PHP target or the benchmark runner. Do not add them until Phase 1 works and I ask for the next phase.
+Do **not** build yet: the web app, the FastAPI service, the database or the benchmark runner (Phases 3–4). Do not add them until Phase 2 works and I ask for the next phase.
 
 Update this section when a phase is finished.
 
@@ -95,8 +96,12 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 - Procedural: one function per COBOL paragraph, named in snake_case after the paragraph, and working storage as module-level variables. No classes or dataclasses. This is set in the prompt `translate_python.md`.
 
 **Samples (`samples/NN-name/`)**
-- Each sample has `program.cbl`, `input.txt` and `expected_output.txt`. The programs are written for this repo, so there is no licence question.
-- `expected_output.txt` is the output of GnuCOBOL, checked by hand against an independent calculation when the sample is added
+- Each sample has `program.cbl` and one or more test cases in `cases/<NN-name>/`, each with `input.txt` and `expected_output.txt`. A translation passes only when every case passes. The programs are written for this repo, so there is no licence question.
+- Each `expected_output.txt` is the output of GnuCOBOL, checked by hand against an independent calculation when the case is added
+- Cover the edge cases: empty input, boundaries, rounding ties (also negative), and field overflow (GnuCOBOL silently drops high-order digits)
+
+**Translated PHP (output style)**
+- Procedural, the same as the Python target: one function per COBOL paragraph, working storage as variables reached through `global`, and `cobol_runtime.php` helpers with `bcmath` strings for numbers. No classes.
 
 **PHP (`app/`), custom with no framework**
 - PHP 8.3, `declare(strict_types=1);`, PSR-12, PSR-4 autoloading through Composer
@@ -125,7 +130,6 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 
 ## Open decisions (ask before assuming)
 
-- PHP output style (translated code): plain procedural scripts or classes?
 - UI: pure vanilla JS, or add htmx for interactivity without a build step?
 - File I/O: emulate fixed-width sequential files, or translate them to CSV/DB?
 - Which Ollama models go into the first benchmark? (depends on local GPU/RAM)
