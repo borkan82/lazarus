@@ -1,0 +1,78 @@
+{
+  "_comment": "Shared test vectors for cobol_runtime.py and cobol_runtime.php. Entries with a note 'GnuCOBOL' were measured with GnuCOBOL 3.1.2 in the gnucobol sandbox; the others come from the samples' expected outputs or from the type-mapping rules. Numbers are strings; store() results use the PIC's number of decimals.",
+  "store": [
+    ["1242.4375", "9(6)V99", true, "1242.44", "rounded"],
+    ["416.245", "9(6)V99", true, "416.25", "half up, not banker's"],
+    ["361.725", "9(6)V99", true, "361.73", ""],
+    ["16.558575", "9(5)V99", false, "16.55", "truncated, not rounded"],
+    ["173.745", "S9(7)V99", true, "173.75", ""],
+    ["-0.125", "S9V99", true, "-0.13", "half away from zero"],
+    ["-0.165", "S9(7)V99", true, "-0.17", "GnuCOBOL (sample 03-invoice/03-returns-only)"],
+    ["-0.125", "S9V99", false, "-0.12", "truncation toward zero"],
+    ["12345", "9(3)V99", false, "345.00", "GnuCOBOL: high-order digits dropped"],
+    ["1479970.20015", "9(6)V99", true, "479970.20", "GnuCOBOL (sample 01-payroll/03-boundaries)"],
+    ["-25.98", "9(5)V99", false, "25.98", "unsigned keeps the absolute value"],
+    ["-0.001", "S9V99", false, "0.00", "no negative zero"],
+    ["7", "99", false, "7", ""],
+    ["0", "S9(3) LEADING SEPARATE", false, "0", ""]
+  ],
+  "edit": [
+    ["855.00", "ZZZ,ZZ9.99", "    855.00", ""],
+    ["1242.44", "ZZZ,ZZ9.99", "  1,242.44", ""],
+    ["0", "ZZZ,ZZ9.99", "      0.00", ""],
+    ["2513.69", "Z,ZZZ,ZZ9.99", "    2,513.69", ""],
+    ["38.00", "ZZ9.99", " 38.00", ""],
+    ["4", "ZZZ9", "   4", ""],
+    ["5", "-ZZ9", "   5", ""],
+    ["-2", "-ZZ9", "-  2", ""],
+    ["-25.98", "-ZZZ,ZZ9.99", "-     25.98", ""],
+    ["-25.98", "ZZZ,ZZ9.99", "     25.98", "no sign symbol: the sign is lost"],
+    ["-2.00", "-Z,ZZZ,ZZ9.99", "-        2.00", "GnuCOBOL (sample 03-invoice/03-returns-only)"],
+    ["5", "Z9", " 5", ""],
+    ["10", "Z9", "10", ""],
+    ["0", "ZZZ.ZZ", "      ", "GnuCOBOL"],
+    ["0.05", "ZZZ.ZZ", "   .05", "GnuCOBOL"],
+    ["-12.3", "ZZ9.99-", " 12.30-", "GnuCOBOL"],
+    ["7", "$ZZ9", "$  7", "GnuCOBOL"],
+    ["7", "+ZZ9", "+  7", "GnuCOBOL"],
+    ["-0.001", "+ZZ9", "+  0", "GnuCOBOL: truncated to zero, so positive"],
+    ["1234567.891", "ZZZ,ZZ9.99", "234,567.89", "high-order digits dropped"]
+  ],
+  "raw": [
+    ["1.5", "9(3)V99", "00150", "GnuCOBOL"],
+    ["-1.5", "S9(3)V99", "0015p", "GnuCOBOL"],
+    ["1.5", "S9(3)V99", "00150", "GnuCOBOL"],
+    ["-12", "S9(3) LEADING SEPARATE", "-012", "GnuCOBOL"],
+    ["12", "S9(3) TRAILING SEPARATE", "012+", "GnuCOBOL"],
+    ["-12", "S9(3) LEADING", "p12", "012 with the first digit overpunched"],
+    ["1", "99", "01", ""],
+    ["AB", "X(4)", "AB  ", ""]
+  ],
+  "show": [
+    ["1.5", "9(3)V99", "001.50", "GnuCOBOL"],
+    ["-1.5", "S9(3)V99", "-001.50", "GnuCOBOL"],
+    ["1.5", "S9(3)V99", "+001.50", "GnuCOBOL"],
+    ["7", "99", "07", "GnuCOBOL"],
+    ["-12", "S9(3) LEADING SEPARATE", "-012", "GnuCOBOL"],
+    ["12", "S9(3) TRAILING SEPARATE", "012+", "GnuCOBOL"]
+  ],
+  "text": [
+    ["AB", "X(5)", "AB   "],
+    ["ABCDEFG", "X(3)", "ABC"],
+    ["TAX 8.25%", 10, "TAX 8.25% "]
+  ],
+  "same": [
+    ["END                 ", "END", true],
+    ["ENDERS", "END", false],
+    ["", "   ", true]
+  ],
+  "unpack": [
+    ["BOB MARTINEZ        0455002575", ["X(20)", "9(3)V99", "9(3)V99"], ["BOB MARTINEZ        ", "45.50", "25.75"]],
+    ["END", ["X(20)", "9(3)V99", "9(3)V99"], ["END                 ", "0.00", "0.00"]],
+    ["WID001-0020001299", ["X(6)", "S9(3) LEADING SEPARATE", "9(5)V99"], ["WID001", "-2", "12.99"]],
+    ["0015p", ["S9(3)V99"], ["-1.50"]],
+    ["END", ["9(7)V99"], [{"invalid": "END      "}]],
+    ["12A45", ["9(5)"], [{"invalid": "12A45"}]]
+  ],
+  "bad_pic": ["", "9(3) LEADING SEPARATE", "X(3) LEADING", "ZZ9CR", "S9V9V9"]
+}

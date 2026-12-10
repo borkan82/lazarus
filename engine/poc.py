@@ -1,20 +1,21 @@
-"""Phase 1 proof of concept: translate one COBOL sample to Python and prove it.
+"""Proof of concept: translate one COBOL sample to Python or PHP and prove it.
 
-    python engine/poc.py samples/01-payroll [--max-attempts 3]
+    python engine/poc.py samples/01-payroll [--target php] [--max-attempts 3]
 
 Steps:
   1. read the COBOL, reject unsupported constructs, map PIC types by rules
   2. run the original COBOL on every test case (samples/<name>/cases/*/input.txt);
      each output must match that case's expected_output.txt
-  3. ask Ollama for a Python translation (temperature 0, fixed seed)
-  4. run it in the python sandbox on every case and compare with the COBOL output;
+  3. ask Ollama for a translation (temperature 0, fixed seed), run it in the
+     target's sandbox on every case and compare with the COBOL output;
      on a crash or a difference, send the error back to the model and try again,
-     up to --max-attempts translations in total
+     up to --max-attempts translations in total (stops early on identical code)
 
-Everything is written to .work/<sample>/: translated.py (the last attempt),
-attempt_N.py and llm_response_N.md for every attempt, and translation.json
-(model, prompt versions, seed, every attempt, result). A translation counts as
-passed only when the equivalence check of its last attempt passes.
+Everything is written to .work/<sample>/<target>/: translated.py or
+translated.php (the last attempt), attempt_N.* and llm_response_N.md for every
+attempt, and translation.json (model, prompt versions, seed, every attempt and
+case, result). A translation counts as passed only when every case of its last
+attempt passes.
 
 Exit codes: 0 = equivalent, 1 = not equivalent, 2 = could not run the check.
 """
@@ -27,26 +28,30 @@ import json
 import os
 import shutil
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from engine.cobol.data_division import read_program, render_type_table
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
-from engine.llm.ollama_client import DEFAULT_URL, Generation, OllamaClient, OllamaError
-from engine.runtime import cobol_runtime
-from engine.translate.python_target import (
-    TranslationError,
-    build_translation_prompt,
-    extract_python_code,
-    repair_prompt,
-    translation_prompt,
+from engine.llm.ollama_client import (
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_URL,
+    Generation,
+    OllamaClient,
+    OllamaError,
 )
+from engine.llm.prompts import Prompt
+from engine.runtime import cobol_runtime
+from engine.translate import php_target, python_target
+from engine.translate.common import TranslationError
 from engine.translate.repair_loop import (
     Attempt,
     Case,
     LoopResult,
-    clean_stderr,
+    error_summary,
     translate_until_equivalent,
 )
 from engine.verify.diff import diff_outputs
@@ -55,7 +60,7 @@ from engine.verify.sandbox import RunResult, Sandbox, SandboxError
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLES_DIR = REPO_ROOT / "samples"
 WORK_DIR = REPO_ROOT / ".work"
-RUNTIME_FILE = Path(cobol_runtime.__file__)  # copied next to every translation
+RUNTIME_DIR = Path(cobol_runtime.__file__).parent
 
 DEFAULT_MODEL = "qwen2.5-coder:3b"
 DEFAULT_SEED = 42
@@ -63,6 +68,52 @@ DEFAULT_MAX_ATTEMPTS = 3
 SPACE_NOTE = "spaces are shown as ·"
 
 EXIT_PASS, EXIT_FAIL, EXIT_ERROR = 0, 1, 2
+
+
+@dataclass(frozen=True)
+class Target:
+    name: str  # "python" / "php": work folder and record
+    label: str  # "Python" / "PHP": messages and diffs
+    suffix: str  # file extension of the translation
+    fence: str  # code-block language for --translation files
+    runtime: Path  # copied next to every translation
+    task_prompt: Callable[[], Prompt]
+    repair_prompt: Callable[[], Prompt]
+    build_prompt: Callable[..., str]
+    extract: Callable[[str], str]
+    run: Callable[[Sandbox, str, bytes], RunResult]
+
+    @property
+    def file_name(self) -> str:
+        return f"translated{self.suffix}"
+
+
+TARGETS = {
+    "python": Target(
+        "python",
+        "Python",
+        ".py",
+        "python",
+        RUNTIME_DIR / "cobol_runtime.py",
+        python_target.translation_prompt,
+        python_target.repair_prompt,
+        python_target.build_translation_prompt,
+        python_target.extract_python_code,
+        Sandbox.run_python,
+    ),
+    "php": Target(
+        "php",
+        "PHP",
+        ".php",
+        "php",
+        RUNTIME_DIR / "cobol_runtime.php",
+        php_target.translation_prompt,
+        php_target.repair_prompt,
+        php_target.build_translation_prompt,
+        php_target.extract_php_code,
+        Sandbox.run_php,
+    ),
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -78,9 +129,12 @@ def main(argv: list[str] | None = None) -> int:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Translate one COBOL sample to Python and check equivalence."
+        description="Translate one COBOL sample to Python or PHP and check equivalence."
     )
     parser.add_argument("sample", help="sample directory, e.g. samples/01-payroll")
+    parser.add_argument(
+        "--target", choices=sorted(TARGETS), default=os.environ.get("TARGET", "python")
+    )
     parser.add_argument("--model", default=os.environ.get("OLLAMA_MODEL", DEFAULT_MODEL))
     parser.add_argument(
         "--seed", type=int, default=int(os.environ.get("OLLAMA_SEED", DEFAULT_SEED))
@@ -93,17 +147,27 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="translations in total: the first one plus repairs (default %(default)s)",
     )
     parser.add_argument(
+        "--max-output-tokens",
+        type=int,
+        default=int(os.environ.get("MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)),
+        help="cut a model reply off after this many tokens; it counts as failed"
+        " (default %(default)s)",
+    )
+    parser.add_argument(
         "--translation",
         type=Path,
-        help="check this Python file instead of asking the model (for testing the harness)",
+        help="check this file instead of asking the model (for testing the harness)",
     )
     args = parser.parse_args(argv)
     if args.max_attempts < 1:
         parser.error("--max-attempts must be at least 1")
+    if args.max_output_tokens < 1:
+        parser.error("--max-output-tokens must be at least 1")
     return args
 
 
 def run(args: argparse.Namespace) -> int:
+    target = TARGETS[args.target]
     sample_dir = Path(args.sample).resolve()
     if sample_dir.parent != SAMPLES_DIR:
         raise SandboxError(f"{args.sample} is not a directory directly under {SAMPLES_DIR}")
@@ -138,21 +202,21 @@ def run(args: argparse.Namespace) -> int:
         cases.append(Case(case_dir.name, stdin, cobol.stdout))
         print(f"  ✓ {case_dir.name}: COBOL output matches expected_output.txt")
 
-    work_dir = _fresh_work_dir(name)
-    task, repair = translation_prompt(), repair_prompt()
-    task_text = build_translation_prompt(task, cobol_source=source, type_table=type_table)
+    work_dir = _fresh_work_dir(name, target)
+    task, repair = target.task_prompt(), target.repair_prompt()
+    task_text = target.build_prompt(task, cobol_source=source, type_table=type_table)
     record: dict[str, Any] = {
         "sample": name,
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "target": "python",
-        "runtime_sha256": hashlib.sha256(RUNTIME_FILE.read_bytes()).hexdigest(),
+        "target": target.name,
+        "runtime_sha256": hashlib.sha256(target.runtime.read_bytes()).hexdigest(),
     }
 
     def run_code(code: str, stdin: bytes) -> RunResult:
-        (work_dir / "translated.py").write_text(code, encoding="utf-8")
-        shutil.copyfile(RUNTIME_FILE, work_dir / RUNTIME_FILE.name)
-        return sandbox.run_python(name, stdin)
+        (work_dir / target.file_name).write_text(code, encoding="utf-8")
+        shutil.copyfile(target.runtime, work_dir / target.runtime.name)
+        return target.run(sandbox, name, stdin)
 
     def on_attempt(attempt: Attempt) -> None:
         number = attempt.number
@@ -160,31 +224,38 @@ def run(args: argparse.Namespace) -> int:
             attempt.generation.text, encoding="utf-8"
         )
         if attempt.code is not None:
-            (work_dir / f"attempt_{number}.py").write_text(attempt.code, encoding="utf-8")
+            (work_dir / f"attempt_{number}{target.suffix}").write_text(
+                attempt.code, encoding="utf-8"
+            )
         verdict = "✓ equivalent" if attempt.passed else "✗ " + _short_failure(attempt)
         timing = (
             f"{attempt.generation.output_tokens} tokens in {attempt.generation.duration_s:.0f} s"
         )
         print(f"  attempt {number} ({_prompt_of(attempt)}, {timing}): {verdict}")
 
+    loop_args: dict[str, Any] = {
+        "task_prompt": task,
+        "task_text": task_text,
+        "repair_prompt": repair,
+        "cases": cases,
+        "extract": target.extract,
+        "run": run_code,
+        "target": target.label,
+        "on_attempt": on_attempt,
+    }
     if args.translation is not None:
-        _step(3, "Checking a given Python file (no model call)")
+        _step(3, f"Checking a given {target.label} file (no model call)")
         code = _read(args.translation).decode("utf-8")
         record.update(model="manual", source_file=str(args.translation))
-        manual = Generation(f"```python\n{code}```", "manual", 0, 0, 0.0)
+        manual = Generation(f"```{target.fence}\n{code}```", "manual", 0, 0, 0.0)
         result = translate_until_equivalent(
-            task_prompt=task,
-            task_text=task_text,
-            repair_prompt=repair,
-            cases=cases,
-            generate=lambda _prompt: manual,
-            extract=extract_python_code,
-            run=run_code,
-            max_attempts=1,
-            on_attempt=on_attempt,
+            generate=lambda _prompt: manual, max_attempts=1, **loop_args
         )
     else:
-        _step(3, f"Translating to Python and checking (up to {args.max_attempts} attempts)")
+        _step(
+            3,
+            f"Translating to {target.label} and checking (up to {args.max_attempts} attempts)",
+        )
         print(
             f"  model {args.model}, seed {args.seed}, temperature 0, prompts {task.label}"
             f" / {repair.label}"
@@ -200,30 +271,28 @@ def run(args: argparse.Namespace) -> int:
             seed=args.seed,
             temperature=0.0,
             max_attempts=args.max_attempts,
+            max_output_tokens=args.max_output_tokens,
         )
         with OllamaClient(args.ollama_url) as client:
             result = translate_until_equivalent(
-                task_prompt=task,
-                task_text=task_text,
-                repair_prompt=repair,
-                cases=cases,
                 generate=lambda text: client.generate(
-                    model=args.model, prompt=text, seed=args.seed
+                    model=args.model,
+                    prompt=text,
+                    seed=args.seed,
+                    max_output_tokens=args.max_output_tokens,
                 ),
-                extract=extract_python_code,
-                run=run_code,
                 max_attempts=args.max_attempts,
-                on_attempt=on_attempt,
+                **loop_args,
             )
 
     _write_record(work_dir, record, result)
-    return _report(name, work_dir, result)
+    return _report(name, target, work_dir, result)
 
 
-def _fresh_work_dir(name: str) -> Path:
-    work_dir = WORK_DIR / name
+def _fresh_work_dir(name: str, target: Target) -> Path:
+    work_dir = WORK_DIR / name / target.name
     work_dir.mkdir(parents=True, exist_ok=True)
-    for pattern in ("attempt_*.py", "llm_response*.md", "translated.py", "translation.json"):
+    for pattern in ("attempt_*", "llm_response*.md", "translated.*", "translation.json"):
         for old in work_dir.glob(pattern):
             old.unlink()
     return work_dir
@@ -253,6 +322,7 @@ def _attempt_record(attempt: Attempt) -> dict[str, Any]:
         "prompt_tokens": generation.prompt_tokens,
         "output_tokens": generation.output_tokens,
         "llm_duration_s": round(generation.duration_s, 2),
+        "truncated": generation.truncated,
         "passed": attempt.passed,
     }
     if attempt.extract_error is not None:
@@ -272,22 +342,23 @@ def _attempt_record(attempt: Attempt) -> dict[str, Any]:
     return entry
 
 
-def _report(name: str, work_dir: Path, result: LoopResult) -> int:
+def _report(name: str, target: Target, work_dir: Path, result: LoopResult) -> int:
     print()
     final = result.final
+    translation = work_dir / target.file_name
     if result.passed:
         print(
-            f"✅ {name}: Python output is identical to COBOL "
-            f"(attempt {final.number} of {len(result.attempts)})"
+            f"✅ {name}: {target.label} output is identical to COBOL in all "
+            f"{len(final.runs)} cases (attempt {final.number} of {len(result.attempts)})"
         )
-        print(f"  {work_dir / 'translated.py'}")
+        print(f"  {translation}")
         return EXIT_PASS
     print(
-        f"❌ {name}: not equivalent after {len(result.attempts)} attempt(s), "
-        f"stopped: {result.stop_reason} ({SPACE_NOTE})"
+        f"❌ {name}: {target.label} not equivalent after {len(result.attempts)} "
+        f"attempt(s), stopped: {result.stop_reason} ({SPACE_NOTE})"
     )
     print(_indent(final.failure()))
-    print(f"  {work_dir / 'translated.py'}")
+    print(f"  {translation}")
     return EXIT_FAIL
 
 
@@ -296,6 +367,8 @@ def _prompt_of(attempt: Attempt) -> str:
 
 
 def _short_failure(attempt: Attempt) -> str:
+    if attempt.generation.truncated:
+        return f"reply cut off at the output limit ({attempt.generation.output_tokens} tokens)"
     if attempt.extract_error is not None:
         return "no usable code block"
     failed = attempt.failed_runs
@@ -306,8 +379,7 @@ def _short_failure(attempt: Attempt) -> str:
     if first.result.timed_out:
         return summary + "timed out"
     if first.result.returncode != 0:
-        lines = clean_stderr(first.result.stderr).strip().splitlines()
-        return summary + f"crashed: {lines[-1].strip()[:100] if lines else 'no error output'}"
+        return summary + f"crashed: {error_summary(first.result.stderr)}"
     return summary + "output differs"
 
 

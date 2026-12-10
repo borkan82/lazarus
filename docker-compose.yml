@@ -41,5 +41,11 @@ services:
     image: cobol-modernizer/python
     volumes: [./.work:/work:ro]
 
+  php:
+    <<: *sandbox
+    build: ./sandboxes/php
+    image: cobol-modernizer/php
+    volumes: [./.work:/work:ro]
+
 volumes:
   ollama:

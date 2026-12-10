@@ -9,10 +9,12 @@ from engine.translate.repair_loop import (
     STOP_IDENTICAL,
     STOP_MAX_ATTEMPTS,
     STOP_PASSED,
+    TRUNCATED_REPLY_LINES,
     Attempt,
     Case,
     LoopResult,
     clean_stderr,
+    error_summary,
     translate_until_equivalent,
 )
 from engine.verify.sandbox import RunResult
@@ -256,6 +258,50 @@ def test_target_name_appears_in_the_diff_explanation() -> None:
     )
     assert "what your PHP program printed" in result.final.failure()
     assert "+++ PHP" in result.final.failure()
+
+
+def test_a_cut_off_reply_is_not_run_even_with_a_complete_code_block() -> None:
+    runaway = "\n".join(f"line {n}" for n in range(200))
+    cut = Generation(f"```python\ngood\n```\n{runaway}", "m", 10, 2048, 600.0, truncated=True)
+    model = FakeModel(cut, reply("good"))
+    sandbox = FakeSandbox(good_for_all())
+    result = run_loop(model, sandbox)
+    first = result.attempts[0]
+    assert (first.code, first.runs) == (None, [])
+    assert "output limit of 2048 tokens" in first.failure()
+    assert [code for code, _ in sandbox.runs] == ["good\n"]
+    assert result.passed
+    # Only the start of the runaway reply goes back to the model.
+    assert f"line {TRUNCATED_REPLY_LINES - 10}" in model.prompts[1]
+    assert "line 199" not in model.prompts[1]
+
+
+def test_repeated_cut_off_replies_stop_early() -> None:
+    cut = Generation("again " * 50, "m", 10, 2048, 600.0, truncated=True)
+    result = run_loop(FakeModel(cut, cut, cut), FakeSandbox({}))
+    assert result.stop_reason == STOP_IDENTICAL
+    assert len(result.attempts) == 2
+
+
+def test_error_summary_picks_the_php_fatal_error_line() -> None:
+    stderr = (
+        b" Container lazarus-php-run-1  Creating\n"
+        b"PHP Fatal error:  Uncaught Error: Call to undefined function move() in /w/t.php:57\n"
+        b"Stack trace:\n#0 /w/t.php(30): calc_pay()\n#1 {main}\n"
+        b"  thrown in /w/t.php on line 57\n"
+    )
+    assert error_summary(stderr) == (
+        "Uncaught Error: Call to undefined function move() in /w/t.php:57"
+    )
+    assert error_summary(b"Fatal error: Uncaught ErrorException: Undefined variable $x\n") == (
+        "Uncaught ErrorException: Undefined variable $x"
+    )
+
+
+def test_error_summary_takes_the_last_line_otherwise() -> None:
+    assert error_summary(CRASH.stderr) == "ValueError: store() needs a numeric PIC, got 'ZZZ9'"
+    assert error_summary(b"x" * 300, limit=10) == "x" * 10
+    assert error_summary(b" Container x  Creating\n\n") == "no error output"
 
 
 def test_clean_stderr_drops_compose_lines_only() -> None:

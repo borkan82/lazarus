@@ -62,6 +62,36 @@ These fail with `UnsupportedConstructError` ("unsupported construct: …"):
 - Continuation lines (`-` in column 7)
 - Reserved words in the program: `COPY`, `REPLACE`, `EXEC`, file I/O (`SELECT`, `FD`, `OPEN`, `READ`, `WRITE`, …), `SORT`/`MERGE`, `GO TO`, `ALTER`, `CALL`, `CANCEL`, `ENTRY`, report writer
 
-## PHP target
+## PHP target (Phase 2)
 
-Comes with Phase 2: numerics as `bcmath` strings, with the same rules.
+The same type table and the same storing rules as the Python target. Only the
+representation differs:
+
+| COBOL | PHP |
+|---|---|
+| Numeric (signed or not, with or without `V`) | `bcmath` numeric string, e.g. `"-1.50"` |
+| Alphanumeric, alphabetic, numeric edited | `string`, fixed length |
+| Group | its children |
+| `OCCURS n` | `array` of n |
+
+`float` is rejected: every runtime helper throws a `TypeError` when given one.
+
+### Runtime helpers
+
+`engine/src/engine/runtime/cobol_runtime.php` (PHP 8.3, `declare(strict_types=1)`,
+needs `bcmath`) has the same helpers as the Python runtime: `store`, `text`,
+`edit`, `raw`, `show`, `accept`, `same`, `display`, plus:
+
+- `unpack_record` in place of `unpack`, which is a PHP built-in
+- `add(...)`, `sub`, `mul(...)`, `div` and `cmp` for arithmetic and comparison,
+  because PHP's `+`, `*` and `<` would turn numeric strings into floats
+- `store($value, $spec, rounded: true)` for `ROUNDED`
+
+Intermediate results keep 30 decimal places (`COBOL_SCALE`) before `store`
+applies the item's own scale. Every PHP warning is turned into an exception, so
+a translation cannot pass while it ignores one.
+
+Both runtimes are checked against the same vectors,
+`engine/tests/runtime_vectors.json`: `test_cobol_runtime.py` runs them in
+Python, and `test_runtime_php.py` runs them in the `php` sandbox image through
+`engine/tests/php/run_vectors.php`.

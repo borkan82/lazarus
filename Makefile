@@ -3,6 +3,7 @@ export
 
 OLLAMA_MODEL ?= qwen2.5-coder:3b
 SAMPLE ?= 01-payroll
+TARGET ?= python
 SAMPLES := $(notdir $(wildcard samples/[0-9]*))
 ENGINE := uv run --project engine
 
@@ -20,12 +21,12 @@ build:         ## build the sandbox images
 pull-model:    ## download $(OLLAMA_MODEL) into the Ollama container
 	docker compose exec ollama ollama pull $(OLLAMA_MODEL)
 
-poc:           ## translate and check one sample: make poc SAMPLE=02-savings
-	$(ENGINE) python engine/poc.py samples/$(SAMPLE)
+poc:           ## translate and check one sample: make poc SAMPLE=02-savings TARGET=php
+	$(ENGINE) python engine/poc.py --target $(TARGET) samples/$(SAMPLE)
 
 poc-all:       ## run the proof of concept on every sample, keep going on failure
 	@status=0; for s in $(SAMPLES); do \
-		$(ENGINE) python engine/poc.py samples/$$s || status=1; echo; \
+		$(ENGINE) python engine/poc.py --target $(TARGET) samples/$$s || status=1; echo; \
 	done; exit $$status
 
 test:          ## pytest (engine); phpunit joins when app/ exists

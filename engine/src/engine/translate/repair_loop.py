@@ -17,12 +17,16 @@ from dataclasses import dataclass, field
 
 from engine.llm.ollama_client import Generation
 from engine.llm.prompts import Prompt
-from engine.translate.python_target import TranslationError
+from engine.translate.common import TranslationError
 from engine.verify.diff import diff_outputs
 from engine.verify.sandbox import RUN_TIMEOUT_S, RunResult
 
 MAX_FAILURE_LINES = 40
 MAX_INPUT_LINES = 15
+TRUNCATED_REPLY_LINES = 60
+# The line that names the error: PHP prints "Fatal error: ..." first and the
+# stack trace after it, so the last line ("  thrown in ... on line N") says little.
+_PHP_FATAL = re.compile(r"^(PHP )?Fatal error:\s+")
 # Docker Compose progress lines, e.g. ' Container lazarus-python-run-1  Creating'.
 _COMPOSE_NOISE = re.compile(
     r"^ (Container|Network|Volume) \S+\s+"
@@ -161,11 +165,19 @@ def translate_until_equivalent(
     prompt_text, prompt_label = task_text, task_prompt.label
     for number in range(1, max_attempts + 1):
         attempt = Attempt(number, prompt_label, generate(prompt_text), target)
-        try:
-            attempt.code = extract(attempt.generation.text)
-        except TranslationError as exc:
-            attempt.extract_error = str(exc)
+        if attempt.generation.truncated:
+            # An unfinished reply is never run, even if it holds a complete-looking block.
+            attempt.extract_error = (
+                f"it was cut off at the output limit of {attempt.generation.output_tokens} "
+                "tokens before it ended. A complete program for this task is much shorter: "
+                "write each paragraph once and do not repeat lines"
+            )
         else:
+            try:
+                attempt.code = extract(attempt.generation.text)
+            except TranslationError as exc:
+                attempt.extract_error = str(exc)
+        if attempt.code is not None:
             for case in cases:
                 result = run(attempt.code, case.stdin)
                 diff = diff_outputs(
@@ -180,7 +192,13 @@ def translate_until_equivalent(
         if len(attempts) > 1 and _same_answer(attempts[-2], attempt):
             return LoopResult(attempts, STOP_IDENTICAL)
 
-        previous_code = attempt.code if attempt.code is not None else attempt.generation.text
+        if attempt.code is not None:
+            previous_code = attempt.code
+        elif attempt.generation.truncated:
+            # Only the start: the runaway rest would crowd the context window.
+            previous_code = _head(attempt.generation.text, TRUNCATED_REPLY_LINES)
+        else:
+            previous_code = attempt.generation.text
         prompt_text = repair_prompt.render(
             TASK=task_text.rstrip("\n"),
             PREVIOUS_CODE=previous_code.rstrip("\n"),
@@ -203,6 +221,21 @@ def clean_stderr(stderr: bytes) -> str:
     """Decode stderr and drop Docker Compose progress lines."""
     text = stderr.decode("utf-8", errors="replace")
     return "\n".join(line for line in text.splitlines() if not _COMPOSE_NOISE.match(line))
+
+
+def error_summary(stderr: bytes, limit: int = 100) -> str:
+    """One line that says what crashed, for logs.
+
+    PHP: the ``Fatal error:`` line, without that prefix. Python and anything
+    else: the last line, which for a traceback is ``SomeError: message``.
+    """
+    lines = [line.strip() for line in clean_stderr(stderr).splitlines() if line.strip()]
+    if not lines:
+        return "no error output"
+    for line in lines:
+        if _PHP_FATAL.match(line):
+            return _PHP_FATAL.sub("", line)[:limit]
+    return lines[-1][:limit]
 
 
 def _tail(text: str) -> str:

@@ -21,10 +21,11 @@ sandboxes, and the results are stored in PostgreSQL. See
 
 ## Status
 
-**Phase 1: CLI proof of concept, Python target only.** `engine/poc.py`
-translates one sample program to Python with a local model. It then runs the
-original COBOL (GnuCOBOL) and the translation in isolated sandboxes on the same
-input and reports ✅ or a diff.
+**Phase 2: verification + PHP target.** `engine/poc.py` translates one sample
+program to Python or PHP with a local model. It then runs the original COBOL
+(GnuCOBOL) and the translation in isolated sandboxes on every test case of the
+sample and reports ✅ or a diff, repairing failed translations a few times.
+No sample passes with `qwen2.5-coder:3b` yet.
 
 ## Quick start
 
@@ -36,15 +37,16 @@ make up            # start Ollama
 make build         # build the sandbox images
 make pull-model    # qwen2.5-coder:3b by default (OLLAMA_MODEL in .env)
 
-make poc SAMPLE=01-payroll
-make poc-all       # every sample in samples/
+make poc SAMPLE=01-payroll              # Python target
+make poc SAMPLE=01-payroll TARGET=php
+make poc-all TARGET=php                 # every sample in samples/
 
 make test          # pytest
 make lint          # ruff + mypy --strict
 ```
 
 Each run writes the translation and a JSON record (model, prompt version, seed,
-result) to `.work/<sample>/`.
+result) to `.work/<sample>/<target>/`.
 
 ## Repository
 

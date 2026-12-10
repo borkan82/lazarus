@@ -65,19 +65,19 @@ packages are allowed where writing it yourself makes no sense
 
 ---
 
-## 3. What is built (Phase 1)
+## 3. What is built (Phases 1–2)
 
 ```
-engine/poc.py  samples/01-payroll
+engine/poc.py  --target python|php  samples/01-payroll
    │
    ├─1─ read COBOL → reject unsupported constructs → PIC types by rules → type table
    ├─2─ run the original in the gnucobol sandbox on every test case;
    │       each output must match the case's expected_output.txt
-   ├─3─ Ollama: prompt (versioned file) + type table + source → Python
+   ├─3─ Ollama: prompt (versioned file) + type table + source → Python or PHP
    │       temperature 0, fixed seed
-   └─4─ run the Python in the python sandbox on every case → ✅ or a diff;
+   └─4─ run it in the python or php sandbox on every case → ✅ or a diff;
            on failure, repair with the error (stops early on identical code)
-           result record in .work/<sample>/translation.json
+           result record in .work/<sample>/<target>/translation.json
 ```
 
 | Part | Where | Notes |
@@ -85,9 +85,11 @@ engine/poc.py  samples/01-payroll
 | COBOL reader | `engine/src/engine/cobol/data_division.py` | Fixed/free format, tokenizer, DATA DIVISION tree with offsets; fails with "unsupported construct" for anything not handled |
 | PIC type rules | `engine/src/engine/cobol/datatypes.py` | The only place types are decided (see `docs/type-mapping.md`) |
 | COBOL runtime | `engine/src/engine/runtime/cobol_runtime.py` | Standard library only. `store`, `edit`, `unpack`, `accept`, `display`, … reproduce GnuCOBOL behaviour, measured against GnuCOBOL 3.1.2. Copied next to each translation |
-| Prompts | `engine/src/engine/llm/prompts/*.md` | Front matter with `name` and `version`; the worked example in `translate_python.md` is checked by a unit test |
+| PHP runtime | `engine/src/engine/runtime/cobol_runtime.php` | The same helpers with `bcmath` strings, plus `add`/`sub`/`mul`/`div`/`cmp`; checked against the same vectors as the Python runtime (`engine/tests/runtime_vectors.json`) |
+| Targets | `engine/src/engine/translate/python_target.py`, `php_target.py` | Prompt building and code extraction per language; the repair loop is shared |
+| Prompts | `engine/src/engine/llm/prompts/*.md` | Front matter with `name` and `version`; the worked examples in `translate_python.md` and `translate_php.md` are checked by unit tests |
 | Ollama client | `engine/src/engine/llm/ollama_client.py` | `httpx`, one non-streaming call, `temperature=0`, fixed seed |
-| Sandboxes | `sandboxes/gnucobol`, `sandboxes/python`, `docker-compose.yml` | A fresh `docker compose run --rm` per run |
+| Sandboxes | `sandboxes/gnucobol`, `sandboxes/python`, `sandboxes/php` (PHP 8.3 CLI + `bcmath`), `docker-compose.yml` | A fresh `docker compose run --rm` per run |
 | Output diff | `engine/src/engine/verify/diff.py` | Exact byte comparison (only CRLF/LF is forgiven); spaces shown as `·` |
 
 ### Sandbox isolation
@@ -100,8 +102,9 @@ Generated code never runs on the host.
 
 ### Translation record
 
-Each run writes `.work/<sample>/translation.json` with: model, prompt name,
-version and SHA-256, seed, temperature, token counts, duration, the SHA-256 of
+Each run writes `.work/<sample>/<target>/translation.json` with: model, prompt name,
+version and SHA-256, seed, temperature, output token limit, token counts, duration,
+whether a reply was cut off at the limit (a cut-off reply is never run), the SHA-256 of
 the COBOL source and the runtime, and the status (`passed` / `failed`, from the
 equivalence check only) with the diff.
 
@@ -160,15 +163,18 @@ cobol-modernizer/
 │   │   │   ├── copybooks.py      # COPY resolution
 │   │   │   └── chunker.py        # split to fit the model context
 │   │   ├── runtime/
-│   │   │   └── cobol_runtime.py † # helpers the translated Python uses
+│   │   │   ├── cobol_runtime.py † # helpers the translated Python uses
+│   │   │   └── cobol_runtime.php † # the same for PHP (bcmath)
 │   │   ├── llm/
 │   │   │   ├── ollama_client.py †
 │   │   │   ├── prompts.py †      # loader, versions
-│   │   │   ├── prompts/          # translate_python.md †, explain.md, translate_php.md
+│   │   │   ├── prompts/ †        # translate_/repair_python.md †, translate_/repair_php.md †, explain.md
 │   │   │   └── cache.py
 │   │   ├── translate/
 │   │   │   ├── python_target.py †
-│   │   │   ├── php_target.py
+│   │   │   ├── php_target.py †
+│   │   │   ├── common.py †       # code extraction, shared errors
+│   │   │   ├── repair_loop.py †  # target-neutral repair loop
 │   │   │   └── assembler.py      # stitch chunks into one program
 │   │   ├── verify/
 │   │   │   ├── sandbox.py †
@@ -182,7 +188,7 @@ cobol-modernizer/
 ├── sandboxes/
 │   ├── gnucobol/ †               # Dockerfile, run-cobol
 │   ├── python/ †
-│   └── php/
+│   └── php/ †                    # PHP 8.3 CLI + bcmath
 │
 ├── samples/ †                    # programs written for this repo
 │   ├── 01-payroll/ †             # program.cbl, cases/<NN-name>/{input,expected_output}.txt
@@ -191,7 +197,7 @@ cobol-modernizer/
 │
 └── docs/
     ├── architecture.md †
-    ├── type-mapping.md †         # PIC → Python (and later PHP) reference
+    ├── type-mapping.md †         # PIC → Python and PHP reference
     ├── prompts.md
     └── benchmark-method.md
 ```
@@ -226,7 +232,7 @@ because of the LLM's own claim. Unsupported constructs fail with a clear
 
 Rules, not the LLM. The full table is in `docs/type-mapping.md`.
 
-| COBOL | Python | PHP (Phase 2) |
+| COBOL | Python | PHP |
 |---|---|---|
 | `PIC X(n)` / `A(n)` | `str`, fixed width, padded | `string` (`str_pad`) |
 | `PIC 9(n)`, `9(n)V99`, `S9…` | `decimal.Decimal` (integers too) | `string` + `bcmath` |
@@ -318,7 +324,7 @@ per second" view.
 
 ### Phase 2: Verification + PHP target, in progress
 - [x] Several test cases per program (`cases/`): 11 cases over 3 samples, covering empty input, boundaries, negative rounding and overflow
-- [ ] PHP target, `php` sandbox, PHP runtime (`bcmath`)
+- [x] PHP target, `php` sandbox, PHP runtime (`bcmath`)
 - [ ] Explain step
 - [ ] 5 sample programs
 

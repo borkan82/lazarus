@@ -63,14 +63,15 @@ make test        # pytest (engine) + phpunit (app)
 make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app)
 make bench       # run the benchmark (Phase 4+)
 
-# Phase 1
-make build                       # build the sandbox images
+# Phase 1–2
+make build                       # build the sandbox images (gnucobol, python, php)
 make pull-model                  # pulls $OLLAMA_MODEL (default qwen2.5-coder:3b)
-make poc SAMPLE=01-payroll       # = uv run --project engine python engine/poc.py samples/01-payroll
-make poc-all                     # every sample
+make poc SAMPLE=01-payroll       # = uv run --project engine python engine/poc.py --target python samples/01-payroll
+make poc SAMPLE=01-payroll TARGET=php
+make poc-all [TARGET=php]        # every sample
 ```
 
-`poc.py --translation FILE` checks a given Python file instead of calling the model. It is for testing the harness only and never counts as a translation result.
+`poc.py --translation FILE` checks a given Python or PHP file (matching `--target`) instead of calling the model. It is for testing the harness only and never counts as a translation result.
 
 If a `make` target doesn't exist yet, create it in the `Makefile` instead of running long ad-hoc commands repeatedly.
 

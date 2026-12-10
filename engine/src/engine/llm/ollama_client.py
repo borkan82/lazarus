@@ -8,6 +8,9 @@ from typing import Any
 import httpx
 
 DEFAULT_URL = "http://localhost:11434"
+# A translation is a few hundred tokens; this stops a model that keeps repeating
+# itself long before the HTTP timeout, and the attempt counts as failed.
+DEFAULT_MAX_OUTPUT_TOKENS = 2048
 
 
 class OllamaError(RuntimeError):
@@ -21,6 +24,8 @@ class Generation:
     prompt_tokens: int
     output_tokens: int
     duration_s: float
+    # True when the model hit the output limit before it finished its reply.
+    truncated: bool = False
 
 
 class OllamaClient:
@@ -32,6 +37,7 @@ class OllamaClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.timeout_s = timeout_s
         self._client = httpx.Client(base_url=self.base_url, timeout=timeout_s, transport=transport)
 
     def close(self) -> None:
@@ -51,17 +57,31 @@ class OllamaClient:
         seed: int,
         temperature: float = 0.0,
         num_ctx: int = 8192,
+        max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
     ) -> Generation:
         payload = {
             "model": model,
             "prompt": prompt,
             "stream": False,
-            "options": {"temperature": temperature, "seed": seed, "num_ctx": num_ctx},
+            "options": {
+                "temperature": temperature,
+                "seed": seed,
+                "num_ctx": num_ctx,
+                "num_predict": max_output_tokens,
+            },
         }
         try:
             response = self._client.post("/api/generate", json=payload)
-        except httpx.HTTPError as exc:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise OllamaError(f"cannot reach Ollama at {self.base_url}: {exc}") from exc
+        except httpx.TimeoutException as exc:
+            # Connected, but the answer took too long: a slow model, not a dead server.
+            raise OllamaError(
+                f"Ollama at {self.base_url} accepted the request but gave no answer within"
+                f" {self.timeout_s:.0f} s ({type(exc).__name__})"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise OllamaError(f"request to Ollama at {self.base_url} failed: {exc}") from exc
         if response.status_code != 200:
             raise OllamaError(f"Ollama returned HTTP {response.status_code}: {response.text[:300]}")
 
@@ -74,4 +94,5 @@ class OllamaClient:
             prompt_tokens=int(data.get("prompt_eval_count", 0)),
             output_tokens=int(data.get("eval_count", 0)),
             duration_s=int(data.get("total_duration", 0)) / 1e9,
+            truncated=data.get("done_reason") == "length",
         )

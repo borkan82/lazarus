@@ -1,19 +1,22 @@
-"""Build the Python translation prompt and pull the code out of the model's reply."""
+"""Python target: prompts and code extraction."""
 
 from __future__ import annotations
 
-import re
-
 from engine.llm.prompts import Prompt, load_prompt
+from engine.translate.common import TranslationError, extract_code
+
+__all__ = [
+    "PROMPT_NAME",
+    "REPAIR_PROMPT_NAME",
+    "TranslationError",
+    "build_translation_prompt",
+    "extract_python_code",
+    "repair_prompt",
+    "translation_prompt",
+]
 
 PROMPT_NAME = "translate_python"
 REPAIR_PROMPT_NAME = "repair_python"
-
-_FENCE = re.compile(r"```[ \t]*(?P<lang>[A-Za-z0-9_+-]*)[ \t]*\n(?P<code>.*?)```", re.DOTALL)
-
-
-class TranslationError(ValueError):
-    """The model's reply does not contain usable code."""
 
 
 def translation_prompt() -> Prompt:
@@ -30,11 +33,4 @@ def build_translation_prompt(prompt: Prompt, *, cobol_source: str, type_table: s
 
 def extract_python_code(reply: str) -> str:
     """Return the first ```python block, or the only unlabelled block."""
-    blocks = [(m.group("lang").lower(), m.group("code")) for m in _FENCE.finditer(reply)]
-    for lang, code in blocks:
-        if lang in ("python", "py", "python3"):
-            return code.rstrip() + "\n"
-    unlabelled = [code for lang, code in blocks if not lang]
-    if len(unlabelled) == 1:
-        return unlabelled[0].rstrip() + "\n"
-    raise TranslationError(f"no python code block in the reply ({len(blocks)} block(s) found)")
+    return extract_code(reply, ("python", "py", "python3"))
