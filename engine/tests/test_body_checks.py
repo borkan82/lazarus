@@ -127,3 +127,35 @@ def test_blank_literals_keeps_lines_and_shapes() -> None:
     assert blank_literals(code, hash_comments=True, slash_comments=True) == (
         "a('', \"\")  \n\n b()"
     )
+
+
+FXCONV = sample("05-fxconv")
+
+
+def test_php_float_literals() -> None:
+    message = php_problems("if (same($in_ccy, 'EUR')) {\n    set_ws_rate(1.0850);\n}", FXCONV)
+    assert message == (
+        "line 2 of the body: 1.0850 is a float. Write a decimal constant as a string,"
+        " '1.0850'; floats are never used for numbers"
+    )
+    assert "0.015 is a float" in (php_problems("set_ws_fee(mul($ws_usd, 0.015));", FXCONV) or "")
+    ok = "set_ws_rate('1.0850');\nset_ws_count(add($ws_count, 1));\ndisplay('RATE 1.5');"
+    assert php_problems(ok, FXCONV) is None
+
+
+def test_same_used_on_a_number() -> None:
+    body = 'if same(ws_rate, Decimal("0")):\n    set_ws_rejected(ws_rejected + 1)'
+    message = python_problems(body, FXCONV) or ""
+    assert message == (
+        "line 1 of the body: same() compares text, but ws_rate is a number:"
+        " compare numbers with == < > <= >=, e.g. if ws_rate == 0:"
+    )
+    assert "but 0 is a number" in (python_problems("if same(in_ccy, 0):\n    x()", FXCONV) or "")
+    php = php_problems("if (same($ws_rate, '0')) {\n    stop_run();\n}", FXCONV) or ""
+    assert "but $ws_rate is a number: compare numbers with cmp()" in php
+    # Text items, groups and edited items are text: same() is right for them.
+    assert (
+        python_problems('if same(in_ccy, "END") or same(ws_in_rec(), "X"):\n    x()', FXCONV)
+        is None
+    )
+    assert php_problems("if (same($out_usd, '')) {\n    stop_run();\n}", FXCONV) is None

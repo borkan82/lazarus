@@ -25,6 +25,7 @@ class _Names:
     no_args: dict[str, str]  # function -> hint, for functions called with no argument
     one_value: frozenset[str]  # set_ functions of data items and groups: need a value
     groups: frozenset[str]  # group functions (also in no_args)
+    numbers: frozenset[str]  # numeric data items (not edited ones, which are text)
 
 
 def _names(layout: Layout) -> _Names:
@@ -48,6 +49,7 @@ def _names(layout: Layout) -> _Names:
             [f"set_{f.ident}" for f in layout.fields] + [f"set_{g.ident}" for g in layout.groups]
         ),
         groups=frozenset(g.ident for g in layout.groups),
+        numbers=frozenset(f.ident for f in layout.fields if f.kind is Kind.NUMERIC),
     )
 
 
@@ -101,6 +103,48 @@ def _call_problems(code: str, names: _Names, before: str) -> list[tuple[int, str
     return found
 
 
+def _arguments(code: str, open_paren: int) -> list[str]:
+    """The top-level arguments of the call whose ``(`` is at ``open_paren``."""
+    args: list[str] = []
+    depth, start = 0, open_paren + 1
+    for i in range(open_paren, len(code)):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(code[start:i].strip())
+                break
+        elif c == "," and depth == 1:
+            args.append(code[start:i].strip())
+            start = i + 1
+    return [a for a in args if a]
+
+
+_NUMBER_ARGUMENT = re.compile(r"^(?:[+-]?\d+(?:\.\d+)?|Decimal\s*\(.*\))$", re.DOTALL)
+
+
+def _same_on_numbers(code: str, names: _Names, prefix: str, how: str) -> list[tuple[int, str]]:
+    """same() pads and compares text; numbers (e.g. 0 and 0.0000) need a numeric test.
+
+    ``prefix`` is how a variable is written ('' or '$'); ``how`` says what to use.
+    """
+    found: list[tuple[int, str]] = []
+    for m in re.finditer(r"(?<![\w$>])same\s*\(", code):
+        for arg in _arguments(code, m.end() - 1):
+            name = arg[len(prefix) :] if prefix and arg.startswith(prefix) else arg
+            if (name in names.numbers and arg == prefix + name) or _NUMBER_ARGUMENT.match(arg):
+                found.append(
+                    (
+                        _line(code, m.start()),
+                        f"same() compares text, but {arg} is a number: {how}",
+                    )
+                )
+                break
+    return found
+
+
 def _report(found: list[tuple[int, str]]) -> str | None:
     if not found:
         return None
@@ -117,6 +161,9 @@ def python_problems(body: str, layout: Layout) -> str | None:
     names = _names(layout)
     code = blank_literals(body, hash_comments=True, slash_comments=False)
     found = _call_problems(code, names, r"\w.")
+    found += _same_on_numbers(
+        code, names, "", "compare numbers with == < > <= >=, e.g. if ws_rate == 0:"
+    )
     for name in names.no_args:
         for m in re.finditer(rf"(?<![\w.]){re.escape(name)}\b(?!\s*\()", code):
             what = "group" if name in names.groups else "function"
@@ -141,6 +188,8 @@ def python_problems(body: str, layout: Layout) -> str | None:
 
 # A binary arithmetic operator: after an operand (name, closing bracket or quote).
 _PHP_ARITHMETIC = re.compile(r"[\w)\]'\"]\s*(?P<op>[+*/%]|-(?!>))(?![+\-=])")
+# A number with a decimal point outside quotes (string literals are blanked first).
+_PHP_FLOAT = re.compile(r"(?<![\w.$])\d+\.\d+(?:[eE][+-]?\d+)?(?![\w.])")
 _PHP_VARIABLE = re.compile(r"\$(?P<name>[A-Za-z_]\w*)")
 _PHP_LOCAL = re.compile(
     r"\$(?P<a>\w+)\s*(?:[+\-*/.]?=)(?![=>])|\bas\s+\$(?P<b>\w+)|\$(?P<c>\w+)\s*=>"
@@ -152,6 +201,18 @@ def php_problems(body: str, layout: Layout) -> str | None:
     names = _names(layout)
     code = blank_literals(body, hash_comments=True, slash_comments=True)
     found = _call_problems(code, names, r"\w$>")
+    found += _same_on_numbers(
+        code, names, "$", "compare numbers with cmp(), e.g. cmp($ws_rate, 0) === 0"
+    )
+    for m in _PHP_FLOAT.finditer(code):
+        literal = m.group(0)
+        found.append(
+            (
+                _line(code, m.start()),
+                f"{literal} is a float. Write a decimal constant as a string, '{literal}';"
+                " floats are never used for numbers",
+            )
+        )
     for m in _PHP_ARITHMETIC.finditer(code):
         found.append(
             (
