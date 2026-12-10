@@ -21,7 +21,7 @@ sandboxes, and the results are stored in PostgreSQL. See
 
 ## Status
 
-**Phase 2: verification + PHP target.** `engine/poc.py` translates one sample
+**Phase 2 (verification + PHP target) is finished; Phase 3 has not started.** `engine/poc.py` translates one sample
 program to Python or PHP with a local model. It then runs the original COBOL
 (GnuCOBOL) and the translation in isolated sandboxes on every test case of the
 sample and reports ✅ or a diff, repairing failed translations a few times.

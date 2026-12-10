@@ -15,15 +15,18 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 2 — Verification + PHP target**
+**Phase 2 — Verification + PHP target: finished.** Phase 3 has not started; it starts only when I ask for it.
 
-Phase 1 (CLI proof of concept, Python target) is closed on the tooling side. `engine/poc.py` runs the full pipeline: type rules, sandboxes, runtime, repair loop with early stop, and equivalence diff. **Known gap:** in whole-program mode no sample passes with `qwen2.5-coder:3b`, and the model ignores repair feedback at temperature 0. In paragraph mode (rule-generated skeleton, default since Phase 2) 4 of 10 sample/target pairs pass (02-savings Python, 03-invoice Python and PHP, 04-stock PHP, each after one repair). Rule checks on each body catch several typical mistakes before it runs, but the model often returns the same body unchanged even when it is told exactly what is wrong (01-payroll PHP, 02-savings PHP); other failures give wrong output that no rule sees (01-payroll and 04-stock Python). Closing this stays a goal, and Phase 2 work should not hide it.
+Phase 1 (CLI proof of concept, Python target) is closed on the tooling side. `engine/poc.py` runs the full pipeline: type rules, sandboxes, runtime, repair loop with early stop, and equivalence diff.
 
-In scope now, in this order:
-1. Several test cases per sample: `samples/NN-name/cases/<case>/input.txt` + `expected_output.txt`. A translation passes only when every case passes.
-2. PHP target: `php` sandbox (PHP 8.3 CLI with `bcmath`), `cobol_runtime.php`, versioned `translate_php.md` and repair prompt, the same repair loop
-3. Explain step: versioned `explain.md` prompt, summary per program and per paragraph
-4. Samples up to 5
+**Known gap, carried forward as an open goal:** in whole-program mode no sample passes with `qwen2.5-coder:3b`, and the model ignores repair feedback at temperature 0. In paragraph mode (rule-generated skeleton, default since Phase 2) 4 of 10 sample/target pairs pass (02-savings Python, 03-invoice Python and PHP, 04-stock PHP, each after one repair). Rule checks on each body catch several typical mistakes before it runs, but the model often returns the same body unchanged even when it is told exactly what is wrong (01-payroll PHP, 02-savings PHP); other failures give wrong output that no rule sees (01-payroll and 04-stock Python). Closing this stays a goal, and later work should not hide it.
+
+Phase 2 delivered, all done:
+1. Several test cases per sample: `samples/NN-name/cases/<case>/input.txt` + `expected_output.txt` (19 cases over 5 samples). A translation passes only when every case passes.
+2. PHP target: `php` sandbox (PHP 8.3 CLI with `bcmath`), `cobol_runtime.php`, versioned prompts, the same repair loop
+3. Explain step: versioned `explain.md` prompt, summary per program and per paragraph, checked by rules
+4. Five samples (01-payroll, 02-savings, 03-invoice, 04-stock, 05-fxconv)
+5. Paragraph mode: rule-generated skeleton, the model writes paragraph bodies, rule checks on each body before it runs (`engine/src/engine/translate/body_checks.py`)
 
 Decisions:
 - Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL. Ollama in Docker runs on the GPU (`ollama ps` shows `100% GPU`); it needs a current Docker Desktop and WSL, since with Docker Desktop 4.30 `cuInit` failed and Ollama fell back to the CPU. Don't pull other models without asking.
@@ -32,7 +35,7 @@ Decisions:
 - The repair loop stops early when a repair returns identical code.
 - Translation uses paragraph mode by default: rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 
-Do **not** build yet: the web app, the FastAPI service, the database or the benchmark runner (Phases 3–4). Do not add them until Phase 2 works and I ask for the next phase.
+Do **not** build yet: the web app, the FastAPI service, the database or the benchmark runner (Phases 3–4). Do not add them until I ask for Phase 3.
 
 Update this section when a phase is finished.
 

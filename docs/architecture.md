@@ -350,7 +350,7 @@ per second" view.
       With the runtime it gets close (prompt v2: 4 of 5 payroll lines correct),
       but it repeats its code instead of using the repair feedback.
 
-### Phase 2: Verification + PHP target, in progress
+### Phase 2: Verification + PHP target, finished (the model gap stays open)
 - [x] Several test cases per program (`cases/`): 19 cases over 5 samples, covering empty input, boundaries, rounding ties of both signs and overflow
 - [x] PHP target, `php` sandbox, PHP runtime (`bcmath`)
 - [x] Explain step: program and per-paragraph summaries, checked by rules
