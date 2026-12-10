@@ -59,6 +59,27 @@ class CaseRun:
         return self.result.ok and self.diff is None
 
 
+@dataclass(frozen=True)
+class Part:
+    """One model call inside an attempt, in paragraph mode: one paragraph body."""
+
+    paragraph: str
+    prompt_label: str
+    generation: Generation
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """What a proposer hands the loop: the code to check, or why there is none."""
+
+    prompt_label: str
+    generation: Generation  # in paragraph mode: the parts added up
+    code: str | None = None
+    extract_error: str | None = None
+    parts: tuple[Part, ...] = ()
+
+
 @dataclass
 class Attempt:
     number: int
@@ -68,6 +89,7 @@ class Attempt:
     code: str | None = None
     extract_error: str | None = None
     runs: list[CaseRun] = field(default_factory=list)
+    parts: tuple[Part, ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -134,6 +156,102 @@ Generate = Callable[[str], Generation]
 Extract = Callable[[str], str]
 Run = Callable[[str, bytes], RunResult]
 OnAttempt = Callable[[Attempt], None]
+Propose = Callable[[Attempt | None], Proposal]
+
+
+def run_until_equivalent(
+    *,
+    propose: Propose,
+    cases: list[Case],
+    run: Run,
+    max_attempts: int,
+    target: str = "Python",
+    on_attempt: OnAttempt | None = None,
+) -> LoopResult:
+    """Check proposals until one is equivalent, attempts run out, or nothing changes.
+
+    ``propose(previous)`` makes the next translation: the first one when
+    ``previous`` is None, else a repair of ``previous``. ``run(code, stdin)``
+    runs the code in a sandbox; every case is run for every attempt. Stops early
+    when an attempt gives the same code as the one before it: with deterministic
+    settings the next repair prompt would be identical too.
+    """
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
+    if not cases:
+        raise ValueError("at least one test case is needed")
+
+    attempts: list[Attempt] = []
+    for number in range(1, max_attempts + 1):
+        proposal = propose(attempts[-1] if attempts else None)
+        attempt = Attempt(
+            number,
+            proposal.prompt_label,
+            proposal.generation,
+            target,
+            proposal.code,
+            proposal.extract_error,
+            parts=proposal.parts,
+        )
+        if attempt.code is not None:
+            for case in cases:
+                result = run(attempt.code, case.stdin)
+                diff = diff_outputs(
+                    case.reference, result.stdout, expected_label="COBOL", actual_label=target
+                )
+                attempt.runs.append(CaseRun(case, result, diff))
+        attempts.append(attempt)
+        if on_attempt is not None:
+            on_attempt(attempt)
+        if attempt.passed:
+            return LoopResult(attempts, STOP_PASSED)
+        if len(attempts) > 1 and _same_answer(attempts[-2], attempt):
+            return LoopResult(attempts, STOP_IDENTICAL)
+    return LoopResult(attempts, STOP_MAX_ATTEMPTS)
+
+
+def whole_program_proposer(
+    *,
+    task_prompt: Prompt,
+    task_text: str,
+    repair_prompt: Prompt,
+    generate: Generate,
+    extract: Extract,
+) -> Propose:
+    """One model call per attempt that writes the whole program."""
+
+    def propose(previous: Attempt | None) -> Proposal:
+        if previous is None:
+            prompt_text, label = task_text, task_prompt.label
+        else:
+            if previous.code is not None:
+                previous_code = previous.code
+            elif previous.generation.truncated:
+                # Only the start: the runaway rest would crowd the context window.
+                previous_code = _head(previous.generation.text, TRUNCATED_REPLY_LINES)
+            else:
+                previous_code = previous.generation.text
+            prompt_text = repair_prompt.render(
+                TASK=task_text.rstrip("\n"),
+                PREVIOUS_CODE=previous_code.rstrip("\n"),
+                FAILURE=previous.failure(),
+            )
+            label = repair_prompt.label
+        generation = generate(prompt_text)
+        if generation.truncated:
+            # An unfinished reply is never run, even if it holds a complete-looking block.
+            error = (
+                f"it was cut off at the output limit of {generation.output_tokens} "
+                "tokens before it ended. A complete program for this task is much shorter: "
+                "write each paragraph once and do not repeat lines"
+            )
+            return Proposal(label, generation, extract_error=error)
+        try:
+            return Proposal(label, generation, code=extract(generation.text))
+        except TranslationError as exc:
+            return Proposal(label, generation, extract_error=str(exc))
+
+    return propose
 
 
 def translate_until_equivalent(
@@ -149,63 +267,22 @@ def translate_until_equivalent(
     target: str = "Python",
     on_attempt: OnAttempt | None = None,
 ) -> LoopResult:
-    """Ask for a translation, then repair it at most ``max_attempts - 1`` times.
-
-    ``run(code, stdin)`` runs the code in a sandbox. Every case is run for
-    every attempt. Stops early when a repair returns the same code as the
-    attempt before it: with deterministic settings the next repair prompt would
-    be identical too, so further attempts cannot change anything.
-    """
-    if max_attempts < 1:
-        raise ValueError("max_attempts must be at least 1")
-    if not cases:
-        raise ValueError("at least one test case is needed")
-
-    attempts: list[Attempt] = []
-    prompt_text, prompt_label = task_text, task_prompt.label
-    for number in range(1, max_attempts + 1):
-        attempt = Attempt(number, prompt_label, generate(prompt_text), target)
-        if attempt.generation.truncated:
-            # An unfinished reply is never run, even if it holds a complete-looking block.
-            attempt.extract_error = (
-                f"it was cut off at the output limit of {attempt.generation.output_tokens} "
-                "tokens before it ended. A complete program for this task is much shorter: "
-                "write each paragraph once and do not repeat lines"
-            )
-        else:
-            try:
-                attempt.code = extract(attempt.generation.text)
-            except TranslationError as exc:
-                attempt.extract_error = str(exc)
-        if attempt.code is not None:
-            for case in cases:
-                result = run(attempt.code, case.stdin)
-                diff = diff_outputs(
-                    case.reference, result.stdout, expected_label="COBOL", actual_label=target
-                )
-                attempt.runs.append(CaseRun(case, result, diff))
-        attempts.append(attempt)
-        if on_attempt is not None:
-            on_attempt(attempt)
-        if attempt.passed:
-            return LoopResult(attempts, STOP_PASSED)
-        if len(attempts) > 1 and _same_answer(attempts[-2], attempt):
-            return LoopResult(attempts, STOP_IDENTICAL)
-
-        if attempt.code is not None:
-            previous_code = attempt.code
-        elif attempt.generation.truncated:
-            # Only the start: the runaway rest would crowd the context window.
-            previous_code = _head(attempt.generation.text, TRUNCATED_REPLY_LINES)
-        else:
-            previous_code = attempt.generation.text
-        prompt_text = repair_prompt.render(
-            TASK=task_text.rstrip("\n"),
-            PREVIOUS_CODE=previous_code.rstrip("\n"),
-            FAILURE=attempt.failure(),
-        )
-        prompt_label = repair_prompt.label
-    return LoopResult(attempts, STOP_MAX_ATTEMPTS)
+    """Whole-program mode: ask for a translation, then repair it at most
+    ``max_attempts - 1`` times (see :func:`run_until_equivalent`)."""
+    return run_until_equivalent(
+        propose=whole_program_proposer(
+            task_prompt=task_prompt,
+            task_text=task_text,
+            repair_prompt=repair_prompt,
+            generate=generate,
+            extract=extract,
+        ),
+        cases=cases,
+        run=run,
+        max_attempts=max_attempts,
+        target=target,
+        on_attempt=on_attempt,
+    )
 
 
 def _same_answer(previous: Attempt, current: Attempt) -> bool:

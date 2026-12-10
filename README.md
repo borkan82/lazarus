@@ -25,7 +25,11 @@ sandboxes, and the results are stored in PostgreSQL. See
 program to Python or PHP with a local model. It then runs the original COBOL
 (GnuCOBOL) and the translation in isolated sandboxes on every test case of the
 sample and reports ✅ or a diff, repairing failed translations a few times.
-No sample passes with `qwen2.5-coder:3b` yet.
+By default rules generate the whole program skeleton and the model writes only
+the paragraph bodies; with `qwen2.5-coder:3b` that passes 2 of 6
+sample/target pairs so far (the whole-program mode passes none). `engine/explain.py` writes a
+plain-language explanation per program and per paragraph and checks it by rules
+(complete, no invented names); its content is a draft, not verified.
 
 ## Quick start
 
@@ -40,6 +44,7 @@ make pull-model    # qwen2.5-coder:3b by default (OLLAMA_MODEL in .env)
 make poc SAMPLE=01-payroll              # Python target
 make poc SAMPLE=01-payroll TARGET=php
 make poc-all TARGET=php                 # every sample in samples/
+make explain SAMPLE=03-invoice          # .work/03-invoice/explain/explanation.md
 
 make test          # pytest
 make lint          # ruff + mypy --strict

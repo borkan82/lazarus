@@ -88,6 +88,13 @@ def test_unpack(case: list[Any]) -> None:
             assert value == want
 
 
+def test_raw_keeps_the_characters_of_invalid_numeric_data() -> None:
+    (bad,) = rt.unpack("12A45", "9(5)")
+    assert rt.raw(bad, "9(5)") == "12A45"
+    with pytest.raises(ValueError, match="was used"):
+        rt.edit(bad, "ZZ9")  # type: ignore[arg-type]  # wrong on purpose
+
+
 @pytest.mark.parametrize("spec", VECTORS["bad_pic"])
 def test_runtime_rejects_bad_pics(spec: str) -> None:
     with pytest.raises(ValueError):

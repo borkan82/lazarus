@@ -50,6 +50,32 @@ against GnuCOBOL 3.1.2 (see `engine/tests/test_cobol_runtime.py`):
 - `ACCEPT` at end of input gives spaces.
 - A numeric field that holds non-digits (e.g. `END`) is kept as `InvalidNumeric`. It raises only when used, never giving a garbage value.
 
+## Rule-generated skeleton (paragraph mode)
+
+In paragraph mode the type table becomes code by rules
+(`engine/src/engine/translate/skeleton*.py`), the same for Python and PHP:
+
+| COBOL | Generated |
+|---|---|
+| Elementary item `WS-NET` | variable `ws_net` with its initial VALUE, and `set_ws_net(value, rounded=…)`, which stores through `store()`, `text()` or `edit()` with the item's PIC |
+| Numeric item | also `show_ws_net()` for a DISPLAY of the item on its own |
+| Group `WS-IN-REC` | `ws_in_rec()` returns its characters; `set_ws_in_rec(text)` for MOVE into it; `accept_ws_in_rec()` when the program ACCEPTs it |
+| Level 88 `END-OF-INPUT` | `end_of_input()` and `set_end_of_input()` |
+| Paragraph | a function with every data item in its `global` list; `run()` calls the paragraphs in source order, as COBOL falls through, until `stop_run()` |
+
+Each top-level record keeps its characters in one variable (`_ws_in_rec`), just
+as COBOL stores them. A field setter writes the field's characters into the
+record at the field's offset; MOVE into a group writes its characters and
+splits them into the fields. So a record that held `END` followed by spaces
+still compares equal to `'END'`, although its numeric fields read the spaces as
+zero.
+
+The skeleton also rejects, as "unsupported construct": `OCCURS`, VALUE on a
+group, `VALUE ALL` / `HIGH-VALUES` / `LOW-VALUES` / `QUOTE`, level 88 with more
+than one value or `THRU`, ACCEPT into a numeric item, `ACCEPT ... FROM`, and
+names that would collide with each other, the runtime, or (PHP) a built-in
+function.
+
 ## Unsupported for now
 
 These fail with `UnsupportedConstructError` ("unsupported construct: …"):

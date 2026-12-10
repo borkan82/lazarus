@@ -1,0 +1,186 @@
+"""Paragraph mode: rules write the skeleton, the model writes one body per call.
+
+The first attempt translates every paragraph. A repair asks again only for the
+paragraphs that need it: the ones whose reply could not be used, else the one
+the crash points to, else (wrong output, timeout) all of them. Bodies that were
+not asked for again are kept. The loop in :mod:`repair_loop` then runs and
+judges the assembled program exactly as in whole-program mode.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from engine.cobol.procedure import Paragraph
+from engine.llm.ollama_client import Generation
+from engine.llm.prompts import Prompt
+from engine.translate.common import TranslationError, extract_code
+from engine.translate.repair_loop import Attempt, Generate, Part, Proposal, Propose
+from engine.translate.skeleton import Assembled, Layout, ident
+
+
+class Renderer(Protocol):
+    """What a target language provides; skeleton_python and skeleton_php are modules
+    that match it."""
+
+    def render(self, layout: Layout, bodies: Mapping[str, str] | None = ...) -> Assembled: ...
+
+    def api_listing(self, layout: Layout) -> str: ...
+
+    def normalise_body(self, code: str, function: str) -> str: ...
+
+    def error_paragraph(self, stderr: str, assembled: Assembled) -> str | None: ...
+
+
+# A body line that still starts with a COBOL statement word was not translated.
+_COBOL_LINE = re.compile(
+    r"^\s*(?P<word>perform|evaluate|when|otherwise|end-if|end-perform|end-evaluate|move"
+    r"|compute|stop\s+run)\b",
+    re.IGNORECASE,
+)
+_HINTS = {
+    "perform": "PERFORM P is just the call p(); there is no perform function",
+    "evaluate": "EVALUATE / WHEN / WHEN OTHER becomes if / elif / else",
+    "when": "EVALUATE / WHEN / WHEN OTHER becomes if / elif / else",
+    "otherwise": "EVALUATE / WHEN / WHEN OTHER becomes if / elif / else",
+    "end-if": "END-IF, END-PERFORM and END-EVALUATE are not written at all",
+    "end-perform": "END-IF, END-PERFORM and END-EVALUATE are not written at all",
+    "end-evaluate": "END-IF, END-PERFORM and END-EVALUATE are not written at all",
+    "move": "MOVE A TO B is set_b(a); there is no move function",
+    "compute": "COMPUTE X = ... is set_x(...)",
+    "stop run": "STOP RUN is stop_run()",
+}
+
+
+def cobol_left_in(body: str) -> str | None:
+    """Why ``body`` is not translated yet, or None. Checked by rules before any run."""
+    for number, line in enumerate(body.splitlines(), start=1):
+        match = _COBOL_LINE.match(line)
+        if match:
+            word = " ".join(match.group("word").lower().split())
+            return (
+                f"line {number} of the body still has the COBOL word {word.upper()}: "
+                f"{line.strip()!r}. {_HINTS[word]}"
+            )
+    return None
+
+
+@dataclass
+class _State:
+    bodies: dict[str, str] = field(default_factory=dict)
+    shown: dict[str, str] = field(default_factory=dict)  # the model's last body, even if unusable
+    unusable: set[str] = field(default_factory=set)
+    assembled: Assembled | None = None
+
+
+def paragraph_proposer(
+    *,
+    layout: Layout,
+    source: str,
+    renderer: Renderer,
+    languages: tuple[str, ...],
+    task_prompt: Prompt,
+    repair_prompt: Prompt,
+    generate: Generate,
+) -> Propose:
+    """Build the proposer the shared loop calls once per attempt."""
+    lines = source.splitlines()
+    api = renderer.api_listing(layout)
+    state = _State()
+
+    def cobol_of(paragraph: Paragraph) -> str:
+        return "\n".join(lines[paragraph.line - 1 : paragraph.end_line]).rstrip()
+
+    def task_text(paragraph: Paragraph) -> str:
+        return task_prompt.render(
+            API=api, FUNCTION=ident(paragraph.name), PARAGRAPH=cobol_of(paragraph)
+        )
+
+    def propose(previous: Attempt | None) -> Proposal:
+        targets = list(layout.paragraphs) if previous is None else _targets(previous)
+        label = task_prompt.label if previous is None else repair_prompt.label
+        parts: list[Part] = []
+        for paragraph in targets:
+            function = ident(paragraph.name)
+            if previous is None:
+                prompt_text = task_text(paragraph)
+            else:
+                prompt_text = repair_prompt.render(
+                    TASK=task_text(paragraph).rstrip("\n"),
+                    FUNCTION=function,
+                    PREVIOUS_BODY=state.shown.get(paragraph.name, "(no usable body)"),
+                    FAILURE=previous.failure(),
+                )
+            generation = generate(prompt_text)
+            error = _body_error(generation)
+            if error is None:
+                try:
+                    body = renderer.normalise_body(_extract(generation.text, languages), function)
+                except TranslationError as exc:
+                    error = str(exc)
+                else:
+                    state.shown[paragraph.name] = body
+                    error = cobol_left_in(body)
+                    if error is None:
+                        state.bodies[paragraph.name] = body
+                        state.unusable.discard(paragraph.name)
+            if error is not None:
+                state.unusable.add(paragraph.name)
+            parts.append(Part(paragraph.name, label, generation, error))
+
+        total = _add_up(parts)
+        if state.unusable:
+            problems = [f"paragraph {p.paragraph}: {p.error}" for p in parts if p.error]
+            return Proposal(label, total, extract_error="; ".join(problems), parts=tuple(parts))
+        state.assembled = renderer.render(layout, state.bodies)
+        return Proposal(label, total, code=state.assembled.code, parts=tuple(parts))
+
+    def _targets(previous: Attempt) -> list[Paragraph]:
+        if state.unusable:
+            return [p for p in layout.paragraphs if p.name in state.unusable]
+        failed = previous.failed_runs
+        if failed and state.assembled is not None:
+            first = failed[0].result
+            if first.returncode != 0 and not first.timed_out:
+                stderr = first.stderr.decode("utf-8", errors="replace")
+                name = renderer.error_paragraph(stderr, state.assembled)
+                if name is not None:
+                    return [p for p in layout.paragraphs if p.name == name]
+        return list(layout.paragraphs)
+
+    return propose
+
+
+def _body_error(generation: Generation) -> str | None:
+    if generation.truncated:
+        return (
+            f"the reply was cut off at the output limit of {generation.output_tokens} tokens;"
+            " a paragraph body is only a few lines, do not repeat lines"
+        )
+    return None
+
+
+def _extract(reply: str, languages: tuple[str, ...]) -> str:
+    """The code block, or the whole reply when the model wrote bare code."""
+    try:
+        return extract_code(reply, languages)
+    except TranslationError:
+        if "```" in reply or not reply.strip():
+            raise
+        return reply
+
+
+def _add_up(parts: list[Part]) -> Generation:
+    """One Generation for the attempt: the replies with their paragraph names, summed."""
+    generations = [part.generation for part in parts]
+    return Generation(
+        text="\n\n".join(f"## {part.paragraph}\n\n{part.generation.text}" for part in parts),
+        model=generations[0].model if generations else "",
+        prompt_tokens=sum(g.prompt_tokens for g in generations),
+        output_tokens=sum(g.output_tokens for g in generations),
+        duration_s=sum(g.duration_s for g in generations),
+        truncated=any(g.truncated for g in generations),
+    )

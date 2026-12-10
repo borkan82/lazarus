@@ -94,6 +94,7 @@ throws('InvalidNumeric in add()', static fn () => add($bad, 1), ValueError::clas
 throws('InvalidNumeric in cmp()', static fn () => cmp($bad, 40), ValueError::class, 'was used');
 throws('InvalidNumeric in store()', static fn () => store($bad, '9(5)'), ValueError::class, 'was used');
 throws('InvalidNumeric in edit()', static fn () => edit($bad, 'ZZ9'), ValueError::class, 'was used');
+check('raw() keeps the characters of an InvalidNumeric', '12A45', raw($bad, '9(5)'));
 throws('warnings become exceptions', static fn () => $undefined + 1, ErrorException::class, 'Undefined variable');
 check('accept pads', 'AB   ', accept(5));
 check('accept at end of input', '     ', accept(5));

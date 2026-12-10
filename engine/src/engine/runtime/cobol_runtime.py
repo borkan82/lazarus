@@ -165,8 +165,14 @@ def edit(value: Decimal | int | str, mask: str) -> str:
     return "".join(out)
 
 
-def raw(value: Decimal | int | str, spec: str) -> str:
-    """The characters of a numeric item as stored (and shown inside a group)."""
+def raw(value: Decimal | int | str | InvalidNumeric, spec: str) -> str:
+    """The characters of a numeric item as stored (and shown inside a group).
+
+    An InvalidNumeric gives back the characters it was read from, as COBOL
+    keeps them: a record that held "END" still shows "END".
+    """
+    if isinstance(value, InvalidNumeric):
+        return value.field
     p = pic(spec)
     if p.kind == "text":
         return text(str(value), p.size)

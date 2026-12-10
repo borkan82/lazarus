@@ -68,25 +68,45 @@ packages are allowed where writing it yourself makes no sense
 ## 3. What is built (Phases 1–2)
 
 ```
-engine/poc.py  --target python|php  samples/01-payroll
+engine/poc.py  --target python|php  [--mode paragraphs|program]  samples/01-payroll
    │
    ├─1─ read COBOL → reject unsupported constructs → PIC types by rules → type table
    ├─2─ run the original in the gnucobol sandbox on every test case;
    │       each output must match the case's expected_output.txt
-   ├─3─ Ollama: prompt (versioned file) + type table + source → Python or PHP
+   ├─3─ paragraphs mode (default): rules generate the program skeleton, Ollama
+   │       writes one paragraph body per call (prompt + helper list + paragraph);
+   │    program mode: Ollama writes the whole program (prompt + types + source)
    │       temperature 0, fixed seed
    └─4─ run it in the python or php sandbox on every case → ✅ or a diff;
-           on failure, repair with the error (stops early on identical code)
+           on failure, repair with the error (stops early on identical code);
+           paragraphs mode repairs only the paragraph that crashed, else all
            result record in .work/<sample>/<target>/translation.json
+
+engine/explain.py  samples/01-payroll
+   │
+   ├─1─ read COBOL → PIC types and paragraphs (with their PERFORMs) by rules
+   ├─2─ Ollama: explain.md + paragraph list + type table + source → JSON
+   │       in a schema with one entry per paragraph; temperature 0, fixed seed
+   └─3─ rule checks: valid JSON, every paragraph once, no empty summaries,
+           no COBOL-style names that are not in the program
+           → .work/<sample>/explain/explanation.{md,json}
 ```
+
+An explanation cannot be proven like a translation. Passing the rule checks
+means it is complete and names only things that exist; the text is reported as
+a draft, never as correct.
 
 | Part | Where | Notes |
 |---|---|---|
 | COBOL reader | `engine/src/engine/cobol/data_division.py` | Fixed/free format, tokenizer, DATA DIVISION tree with offsets; fails with "unsupported construct" for anything not handled |
+| Paragraph reader | `engine/src/engine/cobol/procedure.py` | PROCEDURE DIVISION paragraphs, line ranges and out-of-line PERFORM targets; sections, DECLARATIVES and PERFORM … THRU are unsupported constructs |
+| Explain step | `engine/src/engine/explain/explainer.py`, `engine/explain.py` | Prompt, JSON schema for Ollama's `format`, rule checks, Markdown report |
 | PIC type rules | `engine/src/engine/cobol/datatypes.py` | The only place types are decided (see `docs/type-mapping.md`) |
 | COBOL runtime | `engine/src/engine/runtime/cobol_runtime.py` | Standard library only. `store`, `edit`, `unpack`, `accept`, `display`, … reproduce GnuCOBOL behaviour, measured against GnuCOBOL 3.1.2. Copied next to each translation |
 | PHP runtime | `engine/src/engine/runtime/cobol_runtime.php` | The same helpers with `bcmath` strings, plus `add`/`sub`/`mul`/`div`/`cmp`; checked against the same vectors as the Python runtime (`engine/tests/runtime_vectors.json`) |
 | Targets | `engine/src/engine/translate/python_target.py`, `php_target.py` | Prompt building and code extraction per language; the repair loop is shared |
+| Skeleton | `engine/src/engine/translate/skeleton.py`, `skeleton_python.py`, `skeleton_php.py` | Rules write everything but the paragraph bodies: variables with initial VALUEs, one setter per item that applies its PIC, each record's characters kept as stored with field setters writing into them, level-88 helpers, `global` lists, paragraph fall-through. Proven with hand-written bodies on every case (`tests/test_skeleton_sandbox.py`) |
+| Paragraph mode | `engine/src/engine/translate/paragraph_mode.py` | One model call per paragraph body; repairs only the paragraphs that need it |
 | Prompts | `engine/src/engine/llm/prompts/*.md` | Front matter with `name` and `version`; the worked examples in `translate_python.md` and `translate_php.md` are checked by unit tests |
 | Ollama client | `engine/src/engine/llm/ollama_client.py` | `httpx`, one non-streaming call, `temperature=0`, fixed seed |
 | Sandboxes | `sandboxes/gnucobol`, `sandboxes/python`, `sandboxes/php` (PHP 8.3 CLI + `bcmath`), `docker-compose.yml` | A fresh `docker compose run --rm` per run |
@@ -151,7 +171,8 @@ cobol-modernizer/
 │
 ├── engine/ †                     # Python 3.12
 │   ├── pyproject.toml †          # uv, ruff, mypy --strict, pytest
-│   ├── poc.py †                  # Phase 1 CLI
+│   ├── poc.py †                  # Phase 1–2 CLI: translate + prove
+│   ├── explain.py †              # Phase 2 CLI: explain + rule checks
 │   ├── src/engine/
 │   │   ├── main.py               # FastAPI entry point
 │   │   ├── worker.py             # consumes the Redis job queue
@@ -159,7 +180,8 @@ cobol-modernizer/
 │   │   ├── cobol/
 │   │   │   ├── data_division.py †
 │   │   │   ├── datatypes.py †    # PIC clause → types
-│   │   │   ├── parser.py         # divisions, sections, paragraphs
+│   │   │   ├── procedure.py †    # paragraphs and their PERFORMs
+│   │   │   ├── parser.py         # full statement parser (later)
 │   │   │   ├── copybooks.py      # COPY resolution
 │   │   │   └── chunker.py        # split to fit the model context
 │   │   ├── runtime/
@@ -168,14 +190,17 @@ cobol-modernizer/
 │   │   ├── llm/
 │   │   │   ├── ollama_client.py †
 │   │   │   ├── prompts.py †      # loader, versions
-│   │   │   ├── prompts/ †        # translate_/repair_python.md †, translate_/repair_php.md †, explain.md
+│   │   │   ├── prompts/ †        # translate_/repair_python.md †, translate_/repair_php.md †, explain.md †
 │   │   │   └── cache.py
+│   │   ├── explain/
+│   │   │   └── explainer.py †    # prompt, schema, rule checks, report
 │   │   ├── translate/
 │   │   │   ├── python_target.py †
 │   │   │   ├── php_target.py †
 │   │   │   ├── common.py †       # code extraction, shared errors
 │   │   │   ├── repair_loop.py †  # target-neutral repair loop
-│   │   │   └── assembler.py      # stitch chunks into one program
+│   │   │   ├── skeleton.py †     # program layout by rules (+ skeleton_python/php.py †)
+│   │   │   └── paragraph_mode.py † # model writes paragraph bodies into the skeleton
 │   │   ├── verify/
 │   │   │   ├── sandbox.py †
 │   │   │   ├── diff.py †
@@ -218,7 +243,7 @@ Upload .cbl (+ copybooks)
 3. Chunk        → split by paragraph / section to fit the context window
 4. Explain      → LLM: program summary + per-paragraph explanation
 5. Map types    → PIC clauses → target types, by rules only (never the LLM)
-6. Translate    → LLM per chunk → assemble into a full Python / PHP program
+6. Translate    → rules write the skeleton, LLM writes each paragraph body → full Python / PHP program
 7. Verify       → run COBOL + translation on the same test inputs, diff outputs
 8. Repair loop  → on mismatch, send the diff back to the LLM (max N attempts)
 9. Score        → store the result, show it in the UI
@@ -325,7 +350,7 @@ per second" view.
 ### Phase 2: Verification + PHP target, in progress
 - [x] Several test cases per program (`cases/`): 11 cases over 3 samples, covering empty input, boundaries, negative rounding and overflow
 - [x] PHP target, `php` sandbox, PHP runtime (`bcmath`)
-- [ ] Explain step
+- [x] Explain step: program and per-paragraph summaries, checked by rules
 - [ ] 5 sample programs
 
 ### Phase 3: Service + UI

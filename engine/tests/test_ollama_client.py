@@ -57,6 +57,22 @@ def test_output_limit_is_sent_and_a_cut_off_reply_is_flagged() -> None:
     assert result.output_tokens == 7
 
 
+def test_json_schema_is_sent_as_format() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json={"response": "{}"})
+
+    schema = {"type": "object", "properties": {"program": {"type": "string"}}}
+    with OllamaClient("http://ollama", transport=httpx.MockTransport(handler)) as client:
+        client.generate(model="m", prompt="p", seed=1, json_schema=schema)
+        assert seen["format"] == schema
+        seen.clear()
+        client.generate(model="m", prompt="p", seed=1)
+        assert "format" not in seen
+
+
 def test_slow_answer_is_not_reported_as_unreachable() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out", request=request)

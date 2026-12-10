@@ -1,0 +1,43 @@
+{
+  "_comment": "Hand-written paragraph bodies in the skeleton API style. With the rule-generated skeleton around them they must pass every case of every sample (test_skeleton_sandbox.py). Written for the harness, never counted as model results.",
+  "01-payroll": {
+    "python": {
+      "MAIN-PARA": "read_employee()\nwhile not same(ws_eof, \"Y\"):\n    calc_pay()\n    print_line()\n    read_employee()\nset_out_count(ws_count)\nset_out_total(ws_total)\ndisplay(ws_total_line())\nstop_run()",
+      "READ-EMPLOYEE": "accept_ws_in_rec()\nif same(in_name, \"END\"):\n    set_ws_eof(\"Y\")",
+      "CALC-PAY": "if in_hours > 40:\n    set_ws_reg_hours(40)\n    set_ws_ot_hours(in_hours - 40)\nelse:\n    set_ws_reg_hours(in_hours)\n    set_ws_ot_hours(0)\nset_ws_gross(ws_reg_hours * in_rate + ws_ot_hours * in_rate * Decimal(\"1.5\"), rounded=True)\nset_ws_total(ws_total + ws_gross)\nset_ws_count(ws_count + 1)",
+      "PRINT-LINE": "set_out_name(in_name)\nset_out_hours(in_hours)\nset_out_gross(ws_gross)\ndisplay(ws_out_line())"
+    },
+    "php": {
+      "MAIN-PARA": "read_employee();\nwhile (!same($ws_eof, 'Y')) {\n    calc_pay();\n    print_line();\n    read_employee();\n}\nset_out_count($ws_count);\nset_out_total($ws_total);\ndisplay(ws_total_line());\nstop_run();",
+      "READ-EMPLOYEE": "accept_ws_in_rec();\nif (same($in_name, 'END')) {\n    set_ws_eof('Y');\n}",
+      "CALC-PAY": "if (cmp($in_hours, 40) > 0) {\n    set_ws_reg_hours(40);\n    set_ws_ot_hours(sub($in_hours, 40));\n} else {\n    set_ws_reg_hours($in_hours);\n    set_ws_ot_hours(0);\n}\nset_ws_gross(add(mul($ws_reg_hours, $in_rate), mul($ws_ot_hours, $in_rate, '1.5')), rounded: true);\nset_ws_total(add($ws_total, $ws_gross));\nset_ws_count(add($ws_count, 1));",
+      "PRINT-LINE": "set_out_name($in_name);\nset_out_hours($in_hours);\nset_out_gross($ws_gross);\ndisplay(ws_out_line());"
+    }
+  },
+  "02-savings": {
+    "python": {
+      "MAIN-PARA": "read_account()\nwhile not same(ws_eof, \"Y\"):\n    project_account()\n    read_account()\nstop_run()",
+      "READ-ACCOUNT": "accept_ws_in_rec()\nif same(ws_in_rec(), \"END\"):\n    set_ws_eof(\"Y\")",
+      "PROJECT-ACCOUNT": "set_ws_account(ws_account + 1)\nset_ws_balance(in_balance)\nset_hdr_account(ws_account)\nset_hdr_balance(in_balance)\nset_hdr_rate(in_rate)\ndisplay(ws_header())\nset_ws_year(1)\nwhile not ws_year > in_years:\n    set_ws_interest(ws_balance * in_rate / 100, rounded=True)\n    set_ws_fee(ws_balance * Decimal(\"0.0015\"))\n    set_ws_balance(ws_balance + ws_interest - ws_fee)\n    set_out_year(ws_year)\n    set_out_interest(ws_interest)\n    set_out_fee(ws_fee)\n    set_out_balance(ws_balance)\n    display(ws_year_line())\n    set_ws_year(ws_year + 1)"
+    },
+    "php": {
+      "MAIN-PARA": "read_account();\nwhile (!same($ws_eof, 'Y')) {\n    project_account();\n    read_account();\n}\nstop_run();",
+      "READ-ACCOUNT": "accept_ws_in_rec();\nif (same(ws_in_rec(), 'END')) {\n    set_ws_eof('Y');\n}",
+      "PROJECT-ACCOUNT": "set_ws_account(add($ws_account, 1));\nset_ws_balance($in_balance);\nset_hdr_account($ws_account);\nset_hdr_balance($in_balance);\nset_hdr_rate($in_rate);\ndisplay(ws_header());\nset_ws_year(1);\nwhile (cmp($ws_year, $in_years) <= 0) {\n    set_ws_interest(div(mul($ws_balance, $in_rate), 100), rounded: true);\n    set_ws_fee(mul($ws_balance, '0.0015'));\n    set_ws_balance(sub(add($ws_balance, $ws_interest), $ws_fee));\n    set_out_year($ws_year);\n    set_out_interest($ws_interest);\n    set_out_fee($ws_fee);\n    set_out_balance($ws_balance);\n    display(ws_year_line());\n    set_ws_year(add($ws_year, 1));\n}"
+    }
+  },
+  "03-invoice": {
+    "python": {
+      "MAIN-PARA": "read_line()\nwhile not end_of_input():\n    price_line()\n    read_line()\nprint_totals()\nstop_run()",
+      "READ-LINE": "accept_ws_in_rec()\nif same(in_code, \"END\"):\n    set_end_of_input()",
+      "PRICE-LINE": "set_ws_line_amt(in_qty * in_price)\nif ws_line_amt >= 1000:\n    set_ws_disc_pct(10)\nelif ws_line_amt >= 500:\n    set_ws_disc_pct(5)\nelse:\n    set_ws_disc_pct(0)\nset_ws_disc_amt(ws_line_amt * ws_disc_pct / 100, rounded=True)\nset_ws_net(ws_line_amt - ws_disc_amt)\nset_ws_subtotal(ws_subtotal + ws_net)\nset_out_code(in_code)\nset_out_qty(in_qty)\nset_out_price(in_price)\nset_out_disc(ws_disc_pct)\nset_out_net(ws_net)\ndisplay(ws_out_line())",
+      "PRINT-TOTALS": "set_ws_tax(ws_subtotal * Decimal(\"0.0825\"), rounded=True)\nset_ws_grand(ws_subtotal + ws_tax)\nset_sum_label(\"SUBTOTAL\")\nset_sum_amount(ws_subtotal)\ndisplay(ws_sum_line())\nset_sum_label(\"TAX 8.25%\")\nset_sum_amount(ws_tax)\ndisplay(ws_sum_line())\nset_sum_label(\"TOTAL\")\nset_sum_amount(ws_grand)\ndisplay(ws_sum_line())"
+    },
+    "php": {
+      "MAIN-PARA": "read_line();\nwhile (!end_of_input()) {\n    price_line();\n    read_line();\n}\nprint_totals();\nstop_run();",
+      "READ-LINE": "accept_ws_in_rec();\nif (same($in_code, 'END')) {\n    set_end_of_input();\n}",
+      "PRICE-LINE": "set_ws_line_amt(mul($in_qty, $in_price));\nif (cmp($ws_line_amt, 1000) >= 0) {\n    set_ws_disc_pct(10);\n} elseif (cmp($ws_line_amt, 500) >= 0) {\n    set_ws_disc_pct(5);\n} else {\n    set_ws_disc_pct(0);\n}\nset_ws_disc_amt(div(mul($ws_line_amt, $ws_disc_pct), 100), rounded: true);\nset_ws_net(sub($ws_line_amt, $ws_disc_amt));\nset_ws_subtotal(add($ws_subtotal, $ws_net));\nset_out_code($in_code);\nset_out_qty($in_qty);\nset_out_price($in_price);\nset_out_disc($ws_disc_pct);\nset_out_net($ws_net);\ndisplay(ws_out_line());",
+      "PRINT-TOTALS": "set_ws_tax(mul($ws_subtotal, '0.0825'), rounded: true);\nset_ws_grand(add($ws_subtotal, $ws_tax));\nset_sum_label('SUBTOTAL');\nset_sum_amount($ws_subtotal);\ndisplay(ws_sum_line());\nset_sum_label('TAX 8.25%');\nset_sum_amount($ws_tax);\ndisplay(ws_sum_line());\nset_sum_label('TOTAL');\nset_sum_amount($ws_grand);\ndisplay(ws_sum_line());"
+    }
+  }
+}

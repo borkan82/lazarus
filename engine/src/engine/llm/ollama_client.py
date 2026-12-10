@@ -58,8 +58,10 @@ class OllamaClient:
         temperature: float = 0.0,
         num_ctx: int = 8192,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        json_schema: dict[str, Any] | None = None,
     ) -> Generation:
-        payload = {
+        """One completion. ``json_schema`` makes Ollama answer with JSON in that shape."""
+        payload: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
             "stream": False,
@@ -70,6 +72,8 @@ class OllamaClient:
                 "num_predict": max_output_tokens,
             },
         }
+        if json_schema is not None:
+            payload["format"] = json_schema
         try:
             response = self._client.post("/api/generate", json=payload)
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:

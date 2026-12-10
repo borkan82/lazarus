@@ -17,7 +17,7 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 **Phase 2 — Verification + PHP target**
 
-Phase 1 (CLI proof of concept, Python target) is closed on the tooling side. `engine/poc.py` runs the full pipeline: type rules, sandboxes, runtime, repair loop with early stop, and equivalence diff. **Known gap:** no sample passes with `qwen2.5-coder:3b` yet. The model ignores repair feedback at temperature 0. This stays a goal, and Phase 2 work should not hide it.
+Phase 1 (CLI proof of concept, Python target) is closed on the tooling side. `engine/poc.py` runs the full pipeline: type rules, sandboxes, runtime, repair loop with early stop, and equivalence diff. **Known gap:** in whole-program mode no sample passes with `qwen2.5-coder:3b`, and the model ignores repair feedback at temperature 0. In paragraph mode (rule-generated skeleton, default since Phase 2) 2 of 6 sample/target pairs pass (02-savings Python after one repair, 03-invoice PHP); the other 4 fail on one small mistake each, and repairs often return identical bodies. Closing this stays a goal, and Phase 2 work should not hide it.
 
 In scope now, in this order:
 1. Several test cases per sample: `samples/NN-name/cases/<case>/input.txt` + `expected_output.txt`. A translation passes only when every case passes.
@@ -26,10 +26,11 @@ In scope now, in this order:
 4. Samples up to 5
 
 Decisions:
-- Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL, and Ollama in Docker currently falls back to the CPU (`cuInit` fails). Don't pull other models without asking.
+- Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL. Ollama in Docker runs on the GPU (`ollama ps` shows `100% GPU`); it needs a current Docker Desktop and WSL, since with Docker Desktop 4.30 `cuInit` failed and Ollama fell back to the CPU. Don't pull other models without asking.
 - Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
 - The repair loop stops early when a repair returns identical code.
+- Translation uses paragraph mode by default: rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 
 Do **not** build yet: the web app, the FastAPI service, the database or the benchmark runner (Phases 3–4). Do not add them until Phase 2 works and I ask for the next phase.
 
@@ -69,7 +70,12 @@ make pull-model                  # pulls $OLLAMA_MODEL (default qwen2.5-coder:3b
 make poc SAMPLE=01-payroll       # = uv run --project engine python engine/poc.py --target python samples/01-payroll
 make poc SAMPLE=01-payroll TARGET=php
 make poc-all [TARGET=php]        # every sample
+make poc ... MODE=program        # whole-program mode, for comparison (default MODE=paragraphs)
+make explain SAMPLE=01-payroll   # plain-language explanation, checked by rules
+make explain-all
 ```
+
+`explain.py --reply FILE` checks a saved model reply instead of calling the model, for testing the harness only. An explanation that passes the rule checks is complete (every paragraph explained, no invented names), not proven correct.
 
 `poc.py --translation FILE` checks a given Python or PHP file (matching `--target`) instead of calling the model. It is for testing the harness only and never counts as a translation result.
 

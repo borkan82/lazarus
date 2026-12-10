@@ -206,8 +206,8 @@ def read_program(source: str) -> list[DataItem]:
 
 def parse_data_division(tokens: list[Token]) -> list[DataItem]:
     """Read the DATA DIVISION into a list of level-01 and level-77 items."""
-    start = _find_division(tokens, "DATA")
-    end = _find_division(tokens, "PROCEDURE")
+    start = find_division(tokens, "DATA")
+    end = find_division(tokens, "PROCEDURE")
     if start is None:
         return []
     body = tokens[start + 3 : end if end is not None else len(tokens)]
@@ -230,7 +230,7 @@ def parse_data_division(tokens: list[Token]) -> list[DataItem]:
     return roots
 
 
-def _find_division(tokens: list[Token], name: str) -> int | None:
+def find_division(tokens: list[Token], name: str) -> int | None:
     for index in range(len(tokens) - 2):
         if (
             tokens[index].text == name

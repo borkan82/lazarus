@@ -1,6 +1,6 @@
 """Proof of concept: translate one COBOL sample to Python or PHP and prove it.
 
-    python engine/poc.py samples/01-payroll [--target php] [--max-attempts 3]
+    python engine/poc.py samples/01-payroll [--target php] [--mode program] [--max-attempts 3]
 
 Steps:
   1. read the COBOL, reject unsupported constructs, map PIC types by rules
@@ -10,6 +10,13 @@ Steps:
      target's sandbox on every case and compare with the COBOL output;
      on a crash or a difference, send the error back to the model and try again,
      up to --max-attempts translations in total (stops early on identical code)
+
+Modes:
+  paragraphs (default)  rules generate the whole program except the paragraph
+                        bodies (engine/translate/skeleton*.py); the model writes
+                        one body per call, and a repair redoes only the
+                        paragraphs that need it
+  program               the model writes the whole program in one call
 
 Everything is written to .work/<sample>/<target>/: translated.py or
 translated.php (the last attempt), attempt_N.* and llm_response_N.md for every
@@ -36,6 +43,7 @@ from typing import Any
 
 from engine.cobol.data_division import read_program, render_type_table
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
+from engine.cobol.procedure import read_paragraphs
 from engine.llm.ollama_client import (
     DEFAULT_MAX_OUTPUT_TOKENS,
     DEFAULT_URL,
@@ -43,17 +51,21 @@ from engine.llm.ollama_client import (
     OllamaClient,
     OllamaError,
 )
-from engine.llm.prompts import Prompt
+from engine.llm.prompts import Prompt, load_prompt
 from engine.runtime import cobol_runtime
-from engine.translate import php_target, python_target
+from engine.translate import php_target, python_target, skeleton_php, skeleton_python
 from engine.translate.common import TranslationError
+from engine.translate.paragraph_mode import Renderer, paragraph_proposer
 from engine.translate.repair_loop import (
     Attempt,
     Case,
     LoopResult,
+    Propose,
     error_summary,
-    translate_until_equivalent,
+    run_until_equivalent,
+    whole_program_proposer,
 )
+from engine.translate.skeleton import Layout, build_layout
 from engine.verify.diff import diff_outputs
 from engine.verify.sandbox import RunResult, Sandbox, SandboxError
 
@@ -65,6 +77,7 @@ RUNTIME_DIR = Path(cobol_runtime.__file__).parent
 DEFAULT_MODEL = "qwen2.5-coder:3b"
 DEFAULT_SEED = 42
 DEFAULT_MAX_ATTEMPTS = 3
+MODES = ("paragraphs", "program")
 SPACE_NOTE = "spaces are shown as ·"
 
 EXIT_PASS, EXIT_FAIL, EXIT_ERROR = 0, 1, 2
@@ -82,6 +95,11 @@ class Target:
     build_prompt: Callable[..., str]
     extract: Callable[[str], str]
     run: Callable[[Sandbox, str, bytes], RunResult]
+    renderer: Renderer  # paragraph mode: the rule-generated skeleton
+    check_names: Callable[[Layout], None]
+    languages: tuple[str, ...]  # code-block labels of a paragraph body
+    paragraph_prompt: str
+    paragraph_repair_prompt: str
 
     @property
     def file_name(self) -> str:
@@ -100,6 +118,11 @@ TARGETS = {
         python_target.build_translation_prompt,
         python_target.extract_python_code,
         Sandbox.run_python,
+        skeleton_python,
+        skeleton_python.check,
+        ("python", "py", "python3"),
+        "translate_paragraph_python",
+        "repair_paragraph_python",
     ),
     "php": Target(
         "php",
@@ -112,6 +135,11 @@ TARGETS = {
         php_target.build_translation_prompt,
         php_target.extract_php_code,
         Sandbox.run_php,
+        skeleton_php,
+        skeleton_php.check,
+        ("php",),
+        "translate_paragraph_php",
+        "repair_paragraph_php",
     ),
 }
 
@@ -134,6 +162,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("sample", help="sample directory, e.g. samples/01-payroll")
     parser.add_argument(
         "--target", choices=sorted(TARGETS), default=os.environ.get("TARGET", "python")
+    )
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default=os.environ.get("MODE", "paragraphs"),
+        help="paragraphs: rules write the skeleton, the model the bodies (default);"
+        " program: the model writes the whole program",
     )
     parser.add_argument("--model", default=os.environ.get("OLLAMA_MODEL", DEFAULT_MODEL))
     parser.add_argument(
@@ -178,8 +213,18 @@ def run(args: argparse.Namespace) -> int:
         raise SandboxError(f"no test cases in {sample_dir / 'cases'}")
 
     _step(1, "Reading the COBOL and mapping PIC types")
-    type_table = render_type_table(read_program(source))
+    items = read_program(source)
+    type_table = render_type_table(items)
     print(_indent(type_table))
+    layout: Layout | None = None
+    if args.mode == "paragraphs" and args.translation is None:
+        paragraphs = read_paragraphs(source)
+        layout = build_layout(source, items, paragraphs)
+        target.check_names(layout)
+        print(
+            f"  skeleton by rules: {len(layout.fields)} data items, {len(layout.groups)} records,"
+            f" {len(layout.conditions)} conditions, {len(paragraphs)} paragraphs"
+        )
 
     sandbox = Sandbox(REPO_ROOT)
     _step(2, f"Running the original COBOL in the gnucobol sandbox ({len(case_dirs)} cases)")
@@ -203,15 +248,28 @@ def run(args: argparse.Namespace) -> int:
         print(f"  ✓ {case_dir.name}: COBOL output matches expected_output.txt")
 
     work_dir = _fresh_work_dir(name, target)
-    task, repair = target.task_prompt(), target.repair_prompt()
-    task_text = target.build_prompt(task, cobol_source=source, type_table=type_table)
+    if layout is not None:
+        task = load_prompt(target.paragraph_prompt)
+        repair = load_prompt(target.paragraph_repair_prompt)
+    else:
+        task, repair = target.task_prompt(), target.repair_prompt()
+    task_text = (
+        target.build_prompt(task, cobol_source=source, type_table=type_table)
+        if (layout is None)
+        else ""
+    )
     record: dict[str, Any] = {
         "sample": name,
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "target": target.name,
+        "mode": "manual" if args.translation is not None else args.mode,
         "runtime_sha256": hashlib.sha256(target.runtime.read_bytes()).hexdigest(),
     }
+    if layout is not None:
+        skeleton = target.renderer.render(layout).code
+        record["skeleton_sha256"] = hashlib.sha256(skeleton.encode("utf-8")).hexdigest()
+        (work_dir / f"skeleton{target.suffix}").write_text(skeleton, encoding="utf-8")
 
     def run_code(code: str, stdin: bytes) -> RunResult:
         (work_dir / target.file_name).write_text(code, encoding="utf-8")
@@ -231,14 +289,32 @@ def run(args: argparse.Namespace) -> int:
         timing = (
             f"{attempt.generation.output_tokens} tokens in {attempt.generation.duration_s:.0f} s"
         )
-        print(f"  attempt {number} ({_prompt_of(attempt)}, {timing}): {verdict}")
+        which = ""
+        if attempt.parts and len(attempt.parts) < len(layout.paragraphs if layout else ()):
+            which = ", " + " ".join(part.paragraph for part in attempt.parts)
+        print(f"  attempt {number} ({_prompt_of(attempt)}{which}, {timing}): {verdict}")
+
+    def proposer(generate: Callable[[str], Generation]) -> Propose:
+        if layout is not None:
+            return paragraph_proposer(
+                layout=layout,
+                source=source,
+                renderer=target.renderer,
+                languages=target.languages,
+                task_prompt=task,
+                repair_prompt=repair,
+                generate=generate,
+            )
+        return whole_program_proposer(
+            task_prompt=task,
+            task_text=task_text,
+            repair_prompt=repair,
+            generate=generate,
+            extract=target.extract,
+        )
 
     loop_args: dict[str, Any] = {
-        "task_prompt": task,
-        "task_text": task_text,
-        "repair_prompt": repair,
         "cases": cases,
-        "extract": target.extract,
         "run": run_code,
         "target": target.label,
         "on_attempt": on_attempt,
@@ -248,8 +324,8 @@ def run(args: argparse.Namespace) -> int:
         code = _read(args.translation).decode("utf-8")
         record.update(model="manual", source_file=str(args.translation))
         manual = Generation(f"```{target.fence}\n{code}```", "manual", 0, 0, 0.0)
-        result = translate_until_equivalent(
-            generate=lambda _prompt: manual, max_attempts=1, **loop_args
+        result = run_until_equivalent(
+            propose=proposer(lambda _prompt: manual), max_attempts=1, **loop_args
         )
     else:
         _step(
@@ -257,8 +333,8 @@ def run(args: argparse.Namespace) -> int:
             f"Translating to {target.label} and checking (up to {args.max_attempts} attempts)",
         )
         print(
-            f"  model {args.model}, seed {args.seed}, temperature 0, prompts {task.label}"
-            f" / {repair.label}"
+            f"  {args.mode} mode, model {args.model}, seed {args.seed}, temperature 0,"
+            f" prompts {task.label} / {repair.label}"
         )
         record.update(
             model=args.model,
@@ -274,12 +350,14 @@ def run(args: argparse.Namespace) -> int:
             max_output_tokens=args.max_output_tokens,
         )
         with OllamaClient(args.ollama_url) as client:
-            result = translate_until_equivalent(
-                generate=lambda text: client.generate(
-                    model=args.model,
-                    prompt=text,
-                    seed=args.seed,
-                    max_output_tokens=args.max_output_tokens,
+            result = run_until_equivalent(
+                propose=proposer(
+                    lambda text: client.generate(
+                        model=args.model,
+                        prompt=text,
+                        seed=args.seed,
+                        max_output_tokens=args.max_output_tokens,
+                    )
                 ),
                 max_attempts=args.max_attempts,
                 **loop_args,
@@ -292,7 +370,13 @@ def run(args: argparse.Namespace) -> int:
 def _fresh_work_dir(name: str, target: Target) -> Path:
     work_dir = WORK_DIR / name / target.name
     work_dir.mkdir(parents=True, exist_ok=True)
-    for pattern in ("attempt_*", "llm_response*.md", "translated.*", "translation.json"):
+    for pattern in (
+        "attempt_*",
+        "llm_response*.md",
+        "translated.*",
+        "skeleton.*",
+        "translation.json",
+    ):
         for old in work_dir.glob(pattern):
             old.unlink()
     return work_dir
@@ -327,6 +411,18 @@ def _attempt_record(attempt: Attempt) -> dict[str, Any]:
     }
     if attempt.extract_error is not None:
         entry["extract_error"] = attempt.extract_error
+    if attempt.parts:
+        entry["paragraphs"] = [
+            {
+                "paragraph": part.paragraph,
+                "prompt_tokens": part.generation.prompt_tokens,
+                "output_tokens": part.generation.output_tokens,
+                "llm_duration_s": round(part.generation.duration_s, 2),
+                "truncated": part.generation.truncated,
+                "error": part.error,
+            }
+            for part in attempt.parts
+        ]
     if attempt.runs:
         entry["cases"] = [
             {
@@ -367,6 +463,8 @@ def _prompt_of(attempt: Attempt) -> str:
 
 
 def _short_failure(attempt: Attempt) -> str:
+    if attempt.parts and attempt.extract_error is not None:
+        return attempt.extract_error[:160]
     if attempt.generation.truncated:
         return f"reply cut off at the output limit ({attempt.generation.output_tokens} tokens)"
     if attempt.extract_error is not None:

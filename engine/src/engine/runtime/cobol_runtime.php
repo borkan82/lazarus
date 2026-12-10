@@ -258,6 +258,10 @@ function cobol_overpunch(string $digit, bool $negative): string
 
 function raw(int|string|InvalidNumeric $value, string $spec): string
 {
+    // An InvalidNumeric keeps the characters it was read from, as COBOL does.
+    if ($value instanceof InvalidNumeric) {
+        return $value->field;
+    }
     $p = pic($spec);
     if ($p['kind'] === 'text') {
         return text((string) num_or_text($value), $p['size']);
