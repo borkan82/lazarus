@@ -219,7 +219,9 @@ cobol-modernizer/
 ├── samples/ †                    # programs written for this repo
 │   ├── 01-payroll/ †             # program.cbl, cases/<NN-name>/{input,expected_output}.txt
 │   ├── 02-savings/ †
-│   └── 03-invoice/ †
+│   ├── 03-invoice/ †
+│   ├── 04-stock/ †               # control break on the item code
+│   └── 05-fxconv/ †              # currency conversion, ROUNDED ties of both signs
 │
 └── docs/
     ├── architecture.md †
@@ -349,10 +351,13 @@ per second" view.
       but it repeats its code instead of using the repair feedback.
 
 ### Phase 2: Verification + PHP target, in progress
-- [x] Several test cases per program (`cases/`): 11 cases over 3 samples, covering empty input, boundaries, negative rounding and overflow
+- [x] Several test cases per program (`cases/`): 19 cases over 5 samples, covering empty input, boundaries, rounding ties of both signs and overflow
 - [x] PHP target, `php` sandbox, PHP runtime (`bcmath`)
 - [x] Explain step: program and per-paragraph summaries, checked by rules
-- [ ] 5 sample programs
+- [x] 5 sample programs (04-stock: control break, EVALUATE on a field; 05-fxconv: ROUNDED ties, DIVIDE ... ROUNDED, mixed DISPLAY)
+- [x] Paragraph mode: rule-generated skeleton, the model writes paragraph bodies, rule checks on each body
+- [ ] All samples pass with a local model. **Open:** `qwen2.5-coder:3b` passes 4 of 10
+      sample/target pairs in paragraph mode, and often returns the same body after a repair
 
 ### Phase 3: Service + UI
 - [ ] FastAPI wrapper around the engine

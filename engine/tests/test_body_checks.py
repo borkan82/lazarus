@@ -12,6 +12,7 @@ from engine.translate.body_checks import blank_literals, php_problems, python_pr
 from engine.translate.skeleton import Layout, build_layout
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+ALL_SAMPLES = sorted(p.name for p in SAMPLES.iterdir() if (p / "program.cbl").is_file())
 BODIES = json.loads((Path(__file__).parent / "skeleton_bodies.json").read_text())
 
 
@@ -23,7 +24,7 @@ def sample(name: str) -> Layout:
 PAYROLL, SAVINGS, INVOICE = sample("01-payroll"), sample("02-savings"), sample("03-invoice")
 
 
-@pytest.mark.parametrize("name", ["01-payroll", "02-savings", "03-invoice"])
+@pytest.mark.parametrize("name", ALL_SAMPLES)
 def test_the_hand_written_bodies_pass_every_check(name: str) -> None:
     layout = sample(name)
     for paragraph, body in BODIES[name]["python"].items():

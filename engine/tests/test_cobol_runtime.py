@@ -25,6 +25,9 @@ VECTORS: dict[str, Any] = json.loads(
     (Path(__file__).parent / "runtime_vectors.json").read_text(encoding="utf-8")
 )
 
+SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+ALL_SAMPLES = sorted(p.name for p in SAMPLES.iterdir() if (p / "program.cbl").is_file())
+
 
 def ids(cases: list[list[Any]]) -> list[str]:
     return [" ".join(str(part) for part in case[:3]) for case in cases]
@@ -182,9 +185,9 @@ def test_runtime_pic_agrees_with_datatypes(spec: str) -> None:
     assert runtime.signed == rules.signed
 
 
-@pytest.mark.parametrize("sample", ["01-payroll", "02-savings", "03-invoice"])
+@pytest.mark.parametrize("sample", ALL_SAMPLES)
 def test_runtime_accepts_every_spec_the_type_table_shows(sample: str) -> None:
-    source = (Path(__file__).resolve().parents[2] / "samples" / sample / "program.cbl").read_text()
+    source = (SAMPLES / sample / "program.cbl").read_text()
     stack = list(read_program(source))
     while stack:
         item = stack.pop()

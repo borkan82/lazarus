@@ -53,6 +53,25 @@ def names(source: str) -> list[str]:
                 ("PRINT-TOTALS", ()),
             ],
         ),
+        (
+            "04-stock",
+            [
+                ("MAIN-PARA", ("READ-MOVE", "PRINT-ITEM", "START-ITEM", "APPLY-MOVE")),
+                ("READ-MOVE", ()),
+                ("START-ITEM", ()),
+                ("APPLY-MOVE", ()),
+                ("PRINT-ITEM", ()),
+            ],
+        ),
+        (
+            "05-fxconv",
+            [
+                ("MAIN-PARA", ("READ-PAYMENT", "CONVERT-PAYMENT", "PRINT-SUMMARY")),
+                ("READ-PAYMENT", ()),
+                ("CONVERT-PAYMENT", ()),
+                ("PRINT-SUMMARY", ()),
+            ],
+        ),
     ],
 )
 def test_samples(sample: str, expected: list[tuple[str, tuple[str, ...]]]) -> None:

@@ -13,6 +13,7 @@ from engine.cobol.data_division import (
 from engine.cobol.datatypes import PictureError, SignPosition, UnsupportedConstructError
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+ALL_SAMPLES = sorted(p.name for p in SAMPLES.iterdir() if (p / "program.cbl").is_file())
 
 
 def program(data: str, procedure: str = "           STOP RUN.") -> str:
@@ -100,7 +101,7 @@ def test_invoice_sample_sign_clause_and_condition() -> None:
     assert "88 END-OF-INPUT: condition, true when the parent = 'Y'" in render_type_table(items)
 
 
-@pytest.mark.parametrize("sample", ["01-payroll", "02-savings", "03-invoice"])
+@pytest.mark.parametrize("sample", ALL_SAMPLES)
 def test_all_samples_are_supported(sample: str) -> None:
     assert read_program((SAMPLES / sample / "program.cbl").read_text())
 

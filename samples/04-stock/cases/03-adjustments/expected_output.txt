@@ -1,0 +1,6 @@
+ADJ001      0    10     10      0      
+ADJ002      0     0 -    1 -    1 SHORT
+REJECTED ADJ003Q+005
+ADJ003      0     0      0      0      
+ADJ004      0   999    999      0      
+ITEMS:   4  SHORT:   1  REJECTED:   1

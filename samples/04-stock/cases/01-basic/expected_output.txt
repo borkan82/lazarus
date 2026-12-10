@@ -1,0 +1,5 @@
+BOLT01    100    55      0     45      
+REJECTED NUT002X+010
+NUT002     50    60      0 -   10 SHORT
+WASH03    200   150 -    5     45      
+ITEMS:   3  SHORT:   1  REJECTED:   1

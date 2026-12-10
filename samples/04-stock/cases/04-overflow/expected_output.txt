@@ -1,0 +1,3 @@
+BIG001    989     1      0    988      
+SMALL1      1     0      0      1      
+ITEMS:   2  SHORT:   0  REJECTED:   0

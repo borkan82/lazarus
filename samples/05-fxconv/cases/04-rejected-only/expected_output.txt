@@ -1,0 +1,6 @@
+NO RATE FOR: XXX
+NO RATE FOR: eur
+CONVERTED            0.00
+FEES                 0.00
+AVERAGE              0.00
+LINES: 000 REJECTED: 002

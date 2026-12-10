@@ -26,7 +26,7 @@ program to Python or PHP with a local model. It then runs the original COBOL
 (GnuCOBOL) and the translation in isolated sandboxes on every test case of the
 sample and reports ✅ or a diff, repairing failed translations a few times.
 By default rules generate the whole program skeleton and the model writes only
-the paragraph bodies; with `qwen2.5-coder:3b` that passes 3 of 6
+the paragraph bodies; with `qwen2.5-coder:3b` that passes 4 of 10
 sample/target pairs so far (the whole-program mode passes none). `engine/explain.py` writes a
 plain-language explanation per program and per paragraph and checks it by rules
 (complete, no invented names); its content is a draft, not verified.

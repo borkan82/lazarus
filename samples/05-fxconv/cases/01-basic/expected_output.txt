@@ -1,0 +1,10 @@
+EUR      100.00 @   1.0850 =        108.50  FEE       1.63
+GBP       25.50 @   1.2700 =         32.39  FEE       0.49
+JPY   15,000.00 @   0.0067 =        100.50  FEE       1.51
+CHF -     40.00 @   1.1250 = -       45.00  FEE       0.00
+NO RATE FOR: USD
+EUR        0.99 @   1.0850 =          1.07  FEE       0.02
+CONVERTED          197.46
+FEES                 3.65
+AVERAGE             39.49
+LINES: 005 REJECTED: 001
