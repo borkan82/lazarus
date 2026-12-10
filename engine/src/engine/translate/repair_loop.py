@@ -173,8 +173,8 @@ def run_until_equivalent(
     ``propose(previous)`` makes the next translation: the first one when
     ``previous`` is None, else a repair of ``previous``. ``run(code, stdin)``
     runs the code in a sandbox; every case is run for every attempt. Stops early
-    when an attempt gives the same code as the one before it: with deterministic
-    settings the next repair prompt would be identical too.
+    when the model answers the same as before (see :func:`_same_answer`): with
+    deterministic settings the next repair prompt would be identical too.
     """
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
@@ -205,7 +205,7 @@ def run_until_equivalent(
             on_attempt(attempt)
         if attempt.passed:
             return LoopResult(attempts, STOP_PASSED)
-        if len(attempts) > 1 and _same_answer(attempts[-2], attempt):
+        if len(attempts) > 1 and _same_answer(attempts[:-1], attempt):
             return LoopResult(attempts, STOP_IDENTICAL)
     return LoopResult(attempts, STOP_MAX_ATTEMPTS)
 
@@ -285,8 +285,21 @@ def translate_until_equivalent(
     )
 
 
-def _same_answer(previous: Attempt, current: Attempt) -> bool:
-    """Same code (ignoring surrounding whitespace), or the same unusable reply."""
+def _same_answer(earlier: list[Attempt], current: Attempt) -> bool:
+    """Whether the model answered the same as before, so the next prompt would be too.
+
+    Whole-program mode: the same code (ignoring surrounding whitespace), or the
+    same unusable reply. Paragraph mode, where a repair asks only for some
+    paragraphs: every paragraph asked for again got the same reply as the last
+    time it was asked for, whether that reply was usable or not.
+    """
+    if current.parts:
+        last: dict[str, str] = {}
+        for attempt in earlier:
+            for part in attempt.parts:
+                last[part.paragraph] = part.generation.text.strip()
+        return all(last.get(p.paragraph) == p.generation.text.strip() for p in current.parts)
+    previous = earlier[-1]
     if previous.code is not None and current.code is not None:
         return previous.code.strip() == current.code.strip()
     if previous.code is None and current.code is None:

@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from engine.cobol.data_division import read_program
+from engine.cobol.procedure import read_paragraphs
+from engine.translate import skeleton_php, skeleton_python
+from engine.translate.body_checks import blank_literals, php_problems, python_problems
+from engine.translate.skeleton import Layout, build_layout
+
+SAMPLES = Path(__file__).resolve().parents[2] / "samples"
+BODIES = json.loads((Path(__file__).parent / "skeleton_bodies.json").read_text())
+
+
+def sample(name: str) -> Layout:
+    source = (SAMPLES / name / "program.cbl").read_text()
+    return build_layout(source, read_program(source), read_paragraphs(source))
+
+
+PAYROLL, SAVINGS, INVOICE = sample("01-payroll"), sample("02-savings"), sample("03-invoice")
+
+
+@pytest.mark.parametrize("name", ["01-payroll", "02-savings", "03-invoice"])
+def test_the_hand_written_bodies_pass_every_check(name: str) -> None:
+    layout = sample(name)
+    for paragraph, body in BODIES[name]["python"].items():
+        assert skeleton_python.check_body(body, layout) is None, paragraph
+    for paragraph, body in BODIES[name]["php"].items():
+        assert skeleton_php.check_body(body, layout) is None, paragraph
+
+
+# The four mistakes qwen2.5-coder:3b made in the first paragraph-mode run.
+
+
+def test_an_argument_to_a_set_condition_helper() -> None:
+    body = 'accept_ws_in_rec()\nif same(in_code, "END"):\n    set_end_of_input("Y")'
+    message = python_problems(body, INVOICE) or ""
+    assert message.startswith("line 3 of the body: set_end_of_input() takes no argument")
+    assert "SET END-OF-INPUT TO TRUE is set_end_of_input()" in message
+    assert "takes no argument" in (php_problems("set_end_of_input('Y');", INVOICE) or "")
+
+
+def test_php_arithmetic_operators_on_numbers() -> None:
+    body = (
+        "set_ws_gross(mul($ws_reg_hours, $in_rate) + mul($ws_ot_hours, $in_rate, '1.5'),"
+        " rounded: true);"
+    )
+    message = php_problems(body, PAYROLL) or ""
+    assert message.startswith("line 1 of the body: + on numbers")
+    assert "add(mul($a, $b), mul($c, $d))" in message
+    for bad in ("set_ws_count($ws_count + 1);", "set_x('1.5' * $a);", "$a = $b / 100;"):
+        assert "on numbers" in (php_problems(bad, PAYROLL) or ""), bad
+
+
+def test_php_group_read_as_a_variable() -> None:
+    body = "accept_ws_in_rec();\nif (same($ws_in_rec, 'END')) {\n    set_ws_eof('Y');\n}"
+    message = php_problems(body, SAVINGS) or ""
+    assert message == (
+        "line 2 of the body: $ws_in_rec is not a variable: call the group, ws_in_rec()"
+    )
+    assert "call the group, ws_in_rec()" in (php_problems("display($_ws_in_rec);", SAVINGS) or "")
+
+
+def test_python_function_used_without_calling_it() -> None:
+    message = python_problems("while not end_of_input:\n    read_line()", INVOICE) or ""
+    assert message == (
+        "line 1 of the body: end_of_input is a function, not a variable: call it, end_of_input()"
+    )
+    group = python_problems('if same(ws_in_rec, "END"):\n    set_ws_eof("Y")', SAVINGS) or ""
+    assert "ws_in_rec is a group, not a variable: call it, ws_in_rec()" in group
+    assert python_problems("read_line", INVOICE)  # a paragraph named but not called
+
+
+# Other checks.
+
+
+def test_set_function_without_a_value() -> None:
+    assert "set_ws_eof() needs the value" in (python_problems("set_ws_eof()", PAYROLL) or "")
+    assert "set_ws_eof() needs the value" in (php_problems("set_ws_eof();", PAYROLL) or "")
+
+
+def test_assigning_to_a_data_item() -> None:
+    message = python_problems("ws_count += 1", PAYROLL) or ""
+    assert "never assign to ws_count with +=; change it only with set_ws_count(...)" in message
+    assert "never assign to $ws_eof with =" in (php_problems("$ws_eof = 'Y';", PAYROLL) or "")
+    assert python_problems("if ws_count == 1:\n    stop_run()", PAYROLL) is None
+    assert php_problems("if (cmp($ws_count, 1) === 0) {\n    stop_run();\n}", PAYROLL) is None
+
+
+def test_php_unknown_variables_and_locals() -> None:
+    message = php_problems("display($total);", PAYROLL) or ""
+    assert "$total is not defined" in message
+    local = "$label = 'TOTAL';\nset_out_name($label);\nforeach ([1, 2] as $n) {\n    stop_run();\n}"
+    assert php_problems(local, PAYROLL) is None
+
+
+def test_text_and_comments_never_trigger_a_check() -> None:
+    python = 'display("ws_count = 1 + end_of_input")  # set_ws_eof() + $x'
+    assert python_problems(python, INVOICE) is None
+    php = "display('A + B', \"$x - 1\"); // $ws_count + 1\n/* set_ws_eof()\n */ stop_run();"
+    assert php_problems(php, INVOICE) is None
+
+
+def test_php_operators_that_are_not_arithmetic() -> None:
+    ok = (
+        "if (cmp($ws_count, -1) > 0 && !same($ws_eof, 'Y')) {\n"
+        "    display('A' . 'B', show_ws_count());\n"
+        "}\n"
+        "set_ws_count(sub($ws_count, '-2.5'));"
+    )
+    assert php_problems(ok, PAYROLL) is None
+
+
+def test_several_problems_are_reported_once_each_in_line_order() -> None:
+    body = "set_ws_eof();\nset_ws_count($ws_count + 1);\nset_ws_eof();"
+    message = php_problems(body, PAYROLL) or ""
+    assert message.index("line 1") < message.index("line 2") < message.index("line 3")
+    assert message.count("; line") == 2
+
+
+def test_blank_literals_keeps_lines_and_shapes() -> None:
+    code = "a('x\\'y', \"z\")  # c\n/* one\ntwo */ b()"
+    assert blank_literals(code, hash_comments=True, slash_comments=True) == (
+        "a('', \"\")  \n\n b()"
+    )
