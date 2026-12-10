@@ -1,0 +1,191 @@
+"""Rule checks on a model-written paragraph body, before anything runs.
+
+Each check finds a mistake that would crash the program or silently give wrong
+output, and says what to write instead. The checks only report: they never
+change the code. A body that fails one is not run and goes back to the model
+with the message, like a body that still has COBOL in it.
+
+String literals and comments are blanked first, so text such as 'TOTAL + TAX'
+or a comment never triggers a check. Line numbers count lines of the body.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from engine.translate.skeleton import Kind, Layout, ident
+
+
+@dataclass(frozen=True)
+class _Names:
+    """The skeleton's names, sorted by how a body may use them."""
+
+    variables: frozenset[str]  # data items: read as variables
+    no_args: dict[str, str]  # function -> hint, for functions called with no argument
+    one_value: frozenset[str]  # set_ functions of data items and groups: need a value
+    groups: frozenset[str]  # group functions (also in no_args)
+
+
+def _names(layout: Layout) -> _Names:
+    no_args: dict[str, str] = {"stop_run": "STOP RUN is stop_run()", "run": ""}
+    for p in layout.paragraphs:
+        no_args[ident(p.name)] = f"PERFORM {p.name} is {ident(p.name)}()"
+    for g in layout.groups:
+        no_args[g.ident] = f"{g.ident}() gives the characters of {g.cobol}"
+    for c in layout.conditions:
+        no_args[c.ident] = f"IF {c.cobol} is {c.ident}()"
+        no_args[f"set_{c.ident}"] = f"SET {c.cobol} TO TRUE is set_{c.ident}()"
+    for name in layout.accepted:
+        no_args[f"accept_{name}"] = f"accept_{name}() reads the next input line itself"
+    for f in layout.fields:
+        if f.kind is Kind.NUMERIC:
+            no_args[f"show_{f.ident}"] = f"show_{f.ident}() formats {f.cobol} for DISPLAY"
+    return _Names(
+        variables=frozenset(f.ident for f in layout.fields),
+        no_args=no_args,
+        one_value=frozenset(
+            [f"set_{f.ident}" for f in layout.fields] + [f"set_{g.ident}" for g in layout.groups]
+        ),
+        groups=frozenset(g.ident for g in layout.groups),
+    )
+
+
+def blank_literals(code: str, *, hash_comments: bool, slash_comments: bool) -> str:
+    """``code`` with every string literal emptied ('' or "") and comments removed.
+
+    Newlines are kept, so positions still map to the same line numbers.
+    """
+    out: list[str] = []
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        if c in "'\"":
+            j = i + 1
+            while j < n and code[j] != c and code[j] != "\n":
+                j += 2 if code[j] == "\\" else 1
+            out.append(c + c)
+            i = j + 1 if j < n and code[j] == c else j
+        elif (hash_comments and c == "#") or (slash_comments and code.startswith("//", i)):
+            j = code.find("\n", i)
+            i = n if j < 0 else j
+        elif slash_comments and code.startswith("/*", i):
+            j = code.find("*/", i + 2)
+            end = n if j < 0 else j + 2
+            out.append("\n" * code.count("\n", i, end))
+            i = end
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _line(code: str, position: int) -> int:
+    return code.count("\n", 0, position) + 1
+
+
+def _call_problems(code: str, names: _Names, before: str) -> list[tuple[int, str]]:
+    """Arguments given to a function that takes none, or missing from a set_ function.
+
+    ``before`` is a character class of what may not precede the name (so set_x
+    is not read as x, and PHP $x( is not a call of x).
+    """
+    found: list[tuple[int, str]] = []
+    for name, hint in names.no_args.items():
+        for m in re.finditer(rf"(?<![{before}]){re.escape(name)}\s*\(\s*(?!\))", code):
+            text = f"{name}() takes no argument"
+            found.append((_line(code, m.start()), f"{text}: {hint}" if hint else text))
+    for name in sorted(names.one_value):
+        for m in re.finditer(rf"(?<![{before}]){re.escape(name)}\s*\(\s*\)", code):
+            found.append((_line(code, m.start()), f"{name}() needs the value to store"))
+    return found
+
+
+def _report(found: list[tuple[int, str]]) -> str | None:
+    if not found:
+        return None
+    seen: list[str] = []
+    for number, text in sorted(found):
+        message = f"line {number} of the body: {text}"
+        if message not in seen:
+            seen.append(message)
+    return "; ".join(seen)
+
+
+def python_problems(body: str, layout: Layout) -> str | None:
+    """Mistakes in a Python paragraph body, or None."""
+    names = _names(layout)
+    code = blank_literals(body, hash_comments=True, slash_comments=False)
+    found = _call_problems(code, names, r"\w.")
+    for name in names.no_args:
+        for m in re.finditer(rf"(?<![\w.]){re.escape(name)}\b(?!\s*\()", code):
+            what = "group" if name in names.groups else "function"
+            found.append(
+                (
+                    _line(code, m.start()),
+                    f"{name} is a {what}, not a variable: call it, {name}()",
+                )
+            )
+    for name in sorted(names.variables):
+        pattern = rf"^[ \t]*{re.escape(name)}\s*([+\-*/]?=)(?!=)"
+        for m in re.finditer(pattern, code, re.MULTILINE):
+            found.append(
+                (
+                    _line(code, m.start()),
+                    f"never assign to {name} with {m.group(1)}; change it only with"
+                    f" set_{name}(...), which stores the value the way COBOL does",
+                )
+            )
+    return _report(found)
+
+
+# A binary arithmetic operator: after an operand (name, closing bracket or quote).
+_PHP_ARITHMETIC = re.compile(r"[\w)\]'\"]\s*(?P<op>[+*/%]|-(?!>))(?![+\-=])")
+_PHP_VARIABLE = re.compile(r"\$(?P<name>[A-Za-z_]\w*)")
+_PHP_LOCAL = re.compile(
+    r"\$(?P<a>\w+)\s*(?:[+\-*/.]?=)(?![=>])|\bas\s+\$(?P<b>\w+)|\$(?P<c>\w+)\s*=>"
+)
+
+
+def php_problems(body: str, layout: Layout) -> str | None:
+    """Mistakes in a PHP paragraph body, or None."""
+    names = _names(layout)
+    code = blank_literals(body, hash_comments=True, slash_comments=True)
+    found = _call_problems(code, names, r"\w$>")
+    for m in _PHP_ARITHMETIC.finditer(code):
+        found.append(
+            (
+                _line(code, m.start("op")),
+                f"{m.group('op')} on numbers. Numbers are strings: use add(), sub(), mul(),"
+                " div() for every operation, e.g. add(mul($a, $b), mul($c, $d))",
+            )
+        )
+    locals_ = {
+        next(g for g in (m.group("a"), m.group("b"), m.group("c")) if g)
+        for m in _PHP_LOCAL.finditer(code)
+    }
+    for m in _PHP_VARIABLE.finditer(code):
+        name = m.group("name")
+        where = _line(code, m.start())
+        if name in names.variables:
+            continue
+        stem = name.lstrip("_")
+        if stem in names.groups:
+            found.append((where, f"${name} is not a variable: call the group, {stem}()"))
+        elif name in names.no_args:
+            found.append((where, f"${name} is not a variable: call it, {name}()"))
+        elif name not in locals_:
+            found.append(
+                (where, f"${name} is not defined: use only the data items in the list above")
+            )
+    for name in sorted(names.variables):
+        pattern = rf"\${re.escape(name)}\s*(?P<op>[+\-*/.]?=)(?![=>])"
+        for m in re.finditer(pattern, code):
+            found.append(
+                (
+                    _line(code, m.start()),
+                    f"never assign to ${name} with {m.group('op')}; change it only with"
+                    f" set_{name}(...), which stores the value the way COBOL does",
+                )
+            )
+    return _report(found)

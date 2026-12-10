@@ -32,6 +32,8 @@ class Renderer(Protocol):
 
     def normalise_body(self, code: str, function: str) -> str: ...
 
+    def check_body(self, body: str, layout: Layout) -> str | None: ...
+
     def error_paragraph(self, stderr: str, assembled: Assembled) -> str | None: ...
 
 
@@ -123,7 +125,7 @@ def paragraph_proposer(
                     error = str(exc)
                 else:
                     state.shown[paragraph.name] = body
-                    error = cobol_left_in(body)
+                    error = cobol_left_in(body) or renderer.check_body(body, layout)
                     if error is None:
                         state.bodies[paragraph.name] = body
                         state.unusable.discard(paragraph.name)

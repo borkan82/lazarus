@@ -8,6 +8,7 @@ import re
 import textwrap
 from collections.abc import Mapping
 
+from engine.translate.body_checks import python_problems
 from engine.translate.skeleton import (
     Assembled,
     Field,
@@ -187,6 +188,11 @@ def normalise_body(code: str, function: str) -> str:
     kept = [line for line in lines if not _DROP.match(line)]
     body = textwrap.dedent("\n".join(kept)).strip("\n")
     return body if body.strip() else "pass"
+
+
+def check_body(body: str, layout: Layout) -> str | None:
+    """Mistakes in a normalised body that rules can see before it runs, or None."""
+    return python_problems(body, layout)
 
 
 def error_paragraph(stderr: str, assembled: Assembled) -> str | None:

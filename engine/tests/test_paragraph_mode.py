@@ -181,3 +181,23 @@ def test_a_body_with_cobol_left_is_not_run_and_is_shown_back() -> None:
     assert "perform read_employee()" in model.last_prompt  # the rejected body is shown
     assert "still has the COBOL word PERFORM" in model.last_prompt
     assert result.passed and len(runs) == 1
+
+
+def test_a_body_that_fails_a_rule_check_is_not_run_and_is_shown_back() -> None:
+    model = Model(
+        {
+            **{name: [reply("ok()")] for name in NAMES},
+            "READ-EMPLOYEE": [reply("set_ws_eof()"), reply('set_ws_eof("Y")')],
+        }
+    )
+    runs: list[str] = []
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        runs.append(code)
+        return RunResult(b"OUT\n", b"", 0)
+
+    result = run_loop(model, runner)
+    assert result.attempts[0].runs == []
+    assert model.asked == [*NAMES, "READ-EMPLOYEE"]
+    assert "set_ws_eof() needs the value to store" in model.last_prompt
+    assert result.passed and len(runs) == 1
