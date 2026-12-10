@@ -1,8 +1,10 @@
-# Phase 1: Ollama plus the execution sandboxes.
+# Ollama, the web app with its database and queue, and the execution sandboxes.
 #
 # The sandboxes are in the "sandbox" profile, so `docker compose up` does not
-# start them. engine/poc.py starts a fresh container for every run with
-# `docker compose run --rm`.
+# start them. The engine (poc.py, the worker) starts a fresh container for every
+# run with `docker compose run --rm`. The worker runs on the host, so no
+# container gets the Docker socket. Everything the host reaches is published on
+# 127.0.0.1 only.
 
 x-sandbox: &sandbox
   profiles: [sandbox]
@@ -19,7 +21,7 @@ x-sandbox: &sandbox
 services:
   ollama:
     image: ollama/ollama
-    ports: ["11434:11434"]
+    ports: ["127.0.0.1:11434:11434"]
     volumes: [ollama:/root/.ollama]
     deploy:
       resources:
@@ -28,6 +30,43 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${DB_NAME:-cobol}
+      POSTGRES_USER: ${DB_USER:-cobol}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cobol}
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
+    volumes: [redisdata:/data]
+
+  app:
+    build: ./app
+    image: cobol-modernizer/app
+    ports: ["127.0.0.1:${APP_PORT:-8080}:80"]
+    volumes: [./app:/var/www/app]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-cobol}
+      DB_USER: ${DB_USER:-cobol}
+      DB_PASSWORD: ${DB_PASSWORD:-cobol}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
 
   gnucobol:
     <<: *sandbox
@@ -49,3 +88,5 @@ services:
 
 volumes:
   ollama:
+  pgdata:
+  redisdata:

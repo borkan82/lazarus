@@ -8,3 +8,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+
+# PHP app
+app/vendor/
+app/.phpunit.cache/
+app/.php-cs-fixer.cache

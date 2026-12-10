@@ -144,31 +144,33 @@ cobol-modernizer/
 ├── .gitlab-ci.yml
 ├── Makefile †                    # make up, test, lint, poc, poc-all, bench
 │
-├── app/                          # PHP: custom, no framework
-│   ├── composer.json             # PSR-4 autoload, phpdotenv, predis
-│   ├── bin/
-│   │   └── migrate.php           # applies migrations/*.sql in order
-│   ├── migrations/               # 001_init.sql, 002_..., plain SQL
-│   ├── public/                   # web root
-│   │   ├── index.php             # single entry point
+├── app/ †                        # PHP: custom, no framework
+│   ├── composer.json †           # PSR-4 autoload; dev: PHPUnit, PHPStan, php-cs-fixer
+│   ├── Dockerfile †              # PHP 8.3 + Apache + pdo_pgsql + Composer
+│   ├── bin/ †
+│   │   └── migrate.php †         # applies migrations/*.sql in order
+│   ├── migrations/ †             # 001_init.sql †, 002_..., plain SQL
+│   ├── public/ †                 # web root
+│   │   ├── index.php †           # single entry point
 │   │   └── assets/
 │   │       ├── css/app.css
 │   │       └── js/               # vanilla JS: upload, job polling, diff view
-│   ├── src/
-│   │   ├── bootstrap.php         # config, PDO, Redis, constructor wiring
-│   │   ├── Http/
-│   │   │   ├── Router.php        # method + path → controller
-│   │   │   ├── Request.php
-│   │   │   ├── Response.php      # html() / json() / redirect()
-│   │   │   └── Csrf.php
-│   │   ├── Controller/           # thin
-│   │   ├── Model/                # plain readonly classes
-│   │   ├── Repository/           # PDO, prepared statements only
+│   ├── src/ †
+│   │   ├── bootstrap.php †       # config, PDO, Redis, constructor wiring
+│   │   ├── Http/ †
+│   │   │   ├── Router.php †      # method + path → controller
+│   │   │   ├── Request.php †
+│   │   │   ├── Response.php †    # html() / json() / redirect(), security headers
+│   │   │   ├── Kernel.php †      # CSRF check, dispatch, errors to the log
+│   │   │   └── Csrf.php †
+│   │   ├── Controller/ †         # thin
+│   │   ├── Model/ †              # plain readonly classes
+│   │   ├── Repository/ †         # PDO, prepared statements only
 │   │   ├── Queue/
 │   │   │   └── JobQueue.php      # push jobs to Redis, read status
-│   │   └── Service/              # logic
-│   ├── templates/                # plain PHP views, output escaped with e()
-│   └── tests/                    # PHPUnit
+│   │   └── Service/ †            # logic
+│   ├── templates/ †              # plain PHP views, output escaped with e()
+│   └── tests/ †                  # PHPUnit; database tests use a throwaway schema each
 │
 ├── engine/ †                     # Python 3.12
 │   ├── pyproject.toml †          # uv, ruff, mypy --strict, pytest
@@ -276,16 +278,29 @@ Rules, not the LLM. The full table is in `docs/type-mapping.md`.
 
 ## 6. Data model (PostgreSQL, Phase 3)
 
+Built in `app/migrations/001_init.sql`:
+
 ```
-project        (id, name, created_at)
-program        (id, project_id, name, source, loc, parsed_ast jsonb)
+project        (id, name unique, created_at)
+program        (id, project_id, name, source, source_sha256, loc, created_at)
+test_case      (id, program_id, name, input bytea,
+                expected_output bytea NULL)   -- NULL: GnuCOBOL's output is the reference
+job            (id, program_id, kind[explain|translate], target[python|php|NULL],
+                status[queued|running|done|failed], error, created/started/finished_at)
+explanation    (id, program_id, job_id, model, prompt_version,
+                status[passed_checks|failed_checks], summary, paragraphs jsonb,
+                problems jsonb, record jsonb)
+translation    (id, program_id, job_id, target, mode, model, prompt_name,
+                prompt_version, status[passed|failed], attempts, stop_reason,
+                code, record jsonb)            -- record = the full translation record
+test_run       (id, translation_id, test_case_id, passed, reference bytea,
+                actual_output bytea, stderr, diff, duration_ms)
+```
+
+Program input and output are stored as bytes. Later (Phase 4, and copybooks in Phase 5):
+
+```
 copybook       (id, project_id, name, source)
-translation    (id, program_id, target[python|php], model, prompt_version,
-                code, status, attempts, created_at)
-explanation    (id, program_id, model, summary, per_paragraph jsonb)
-test_case      (id, program_id, name, input_files jsonb, expected_output)
-test_run       (id, translation_id, test_case_id, passed bool,
-                actual_output, diff, duration_ms)
 benchmark_run  (id, started_at, models jsonb, sample_set, status)
 benchmark_score(id, benchmark_run_id, model, program_id, target,
                 compiles bool, tests_passed int, tests_total int,
@@ -359,9 +374,9 @@ per second" view.
 - [ ] All samples pass with a local model. **Open:** `qwen2.5-coder:3b` passes 4 of 10
       sample/target pairs in paragraph mode, and often returns the same body after a repair
 
-### Phase 3: Service + UI
+### Phase 3: Service + UI, in progress
 - [ ] FastAPI wrapper around the engine
-- [ ] Custom PHP app: router, request/response, CSRF, PDO repositories, SQL migrations
+- [x] Custom PHP app: router, request/response, CSRF, PDO repositories, SQL migrations
 - [ ] Redis job queue: PHP pushes, Python worker consumes, UI polls the status
 - [ ] Side-by-side view: COBOL | explanation | Python | PHP
 - [ ] Test results per translation
@@ -387,10 +402,13 @@ per second" view.
 | Phase 1 samples | Written for this repo (no licence question); `ACCEPT`/`DISPLAY` only |
 | Translated PHP style | Procedural, the same as Python: one function per paragraph, `global` data, `cobol_runtime.php` with `bcmath` strings |
 | Model | `qwen2.5-coder:3b`; the dev machine has 4 GB of VRAM |
+| UI | Vanilla JS (`fetch()` + polling), no htmx, no build step |
+| Job worker | Runs on the host with `uv`, so no container gets the Docker socket; PostgreSQL and Redis published on `127.0.0.1` |
+| Test cases of uploads | Inputs only; the reference output is GnuCOBOL's output for the original program |
+| Access | No login in Phase 3; everything is published on `127.0.0.1` only |
 
 ### Open questions
 
-- UI: pure vanilla JS, or htmx for interactivity without a build step?
 - File I/O: emulate COBOL fixed-width sequential files, or translate them to CSV/DB?
 - Which Ollama models go into the first benchmark?
 - Realistic, larger sample programs for the benchmark: source and licence?

@@ -1,0 +1,10 @@
+parameters:
+    level: 8
+    paths:
+        - bin
+        - public
+        - src
+        - tests
+    # Templates get their variables from View::render(); they are checked by the view tests.
+    excludePaths:
+        - templates

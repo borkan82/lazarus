@@ -15,27 +15,31 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 2 — Verification + PHP target: finished.** Phase 3 has not started; it starts only when I ask for it.
+**Phase 3 — Service + UI, in progress.**
 
-Phase 1 (CLI proof of concept, Python target) is closed on the tooling side. `engine/poc.py` runs the full pipeline: type rules, sandboxes, runtime, repair loop with early stop, and equivalence diff.
+Phase 1 (CLI proof of concept) is closed on the tooling side and Phase 2 (verification + PHP target) is finished: `engine/poc.py` and `engine/explain.py` run the whole pipeline on the 5 samples, for Python and PHP, in paragraph mode. See `docs/architecture.md` for what each phase delivered.
 
 **Known gap, carried forward as an open goal:** in whole-program mode no sample passes with `qwen2.5-coder:3b`, and the model ignores repair feedback at temperature 0. In paragraph mode (rule-generated skeleton, default since Phase 2) 4 of 10 sample/target pairs pass (02-savings Python, 03-invoice Python and PHP, 04-stock PHP, each after one repair). Rule checks on each body catch several typical mistakes before it runs, but the model often returns the same body unchanged even when it is told exactly what is wrong (01-payroll PHP, 02-savings PHP); other failures give wrong output that no rule sees (01-payroll and 04-stock Python). Closing this stays a goal, and later work should not hide it.
 
-Phase 2 delivered, all done:
-1. Several test cases per sample: `samples/NN-name/cases/<case>/input.txt` + `expected_output.txt` (19 cases over 5 samples). A translation passes only when every case passes.
-2. PHP target: `php` sandbox (PHP 8.3 CLI with `bcmath`), `cobol_runtime.php`, versioned prompts, the same repair loop
-3. Explain step: versioned `explain.md` prompt, summary per program and per paragraph, checked by rules
-4. Five samples (01-payroll, 02-savings, 03-invoice, 04-stock, 05-fxconv)
-5. Paragraph mode: rule-generated skeleton, the model writes paragraph bodies, rule checks on each body before it runs (`engine/src/engine/translate/body_checks.py`)
+In scope now, in this order:
+1. Infrastructure: `postgres`, `redis` and `app` (PHP 8.3 + Apache) in Docker Compose, bound to localhost; the custom PHP skeleton (router, request/response, CSRF, `e()`, `bootstrap.php`); `bin/migrate.php` and the first migration; PHPUnit, PHPStan level 8 and php-cs-fixer in `make test` / `make lint`
+2. Engine: the pipeline moved out of `poc.py` into a reusable module; `worker.py` consumes jobs from Redis and stores results in PostgreSQL; a minimal FastAPI (`/health`, `/models`, a parse check for uploads)
+3. UI: upload a `.cbl` with test inputs, queue explain / translate jobs, poll their status, side-by-side view (COBOL | explanation | Python | PHP) with per-case test results and diffs
+4. `bin/import-samples.php` loads the 5 samples into a demo project
 
 Decisions:
 - Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL. Ollama in Docker runs on the GPU (`ollama ps` shows `100% GPU`); it needs a current Docker Desktop and WSL, since with Docker Desktop 4.30 `cuInit` failed and Ollama fell back to the CPU. Don't pull other models without asking.
 - Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
 - The repair loop stops early when a repair returns identical code.
+- UI: vanilla JS (`fetch()` + polling), no htmx and no frontend framework.
+- The job worker runs on the host (`make worker`, with `uv`), like `poc.py`, so no container gets the Docker socket. PostgreSQL and Redis publish their ports on `127.0.0.1` only.
+- Test cases of an uploaded program are inputs only: the reference output is what GnuCOBOL prints for the original program. The samples keep their hand-checked `expected_output.txt`, and the original must still match it.
+- No login in Phase 3: the app is local and published on `127.0.0.1` only.
+- PHP tools (Composer, PHPUnit, PHPStan, php-cs-fixer) run inside the `app` container; the PHP in WSL is 7.4.
 - Translation uses paragraph mode by default: rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 
-Do **not** build yet: the web app, the FastAPI service, the database or the benchmark runner (Phases 3–4). Do not add them until I ask for Phase 3.
+Do **not** build yet: the benchmark runner and the benchmark tables (Phase 4). Do not add them until I ask for Phase 4.
 
 Update this section when a phase is finished.
 
@@ -61,14 +65,18 @@ Pipeline: parse → resolve COPY books → chunk → explain → map types → t
 ## Commands
 
 ```bash
-make up          # docker compose up -d
+make up          # docker compose up -d: Ollama, PostgreSQL, Redis, web app on http://127.0.0.1:8080
 make down
-make test        # pytest (engine) + phpunit (app)
-make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app)
+make test        # pytest (engine) + phpunit (app, in the app container)
+make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app, in the app container)
 make bench       # run the benchmark (Phase 4+)
 
+# Phase 3
+make app-install                 # composer install, in the app container
+make migrate                     # apply pending app/migrations/*.sql
+
 # Phase 1–2
-make build                       # build the sandbox images (gnucobol, python, php)
+make build                       # build the sandbox images (gnucobol, python, php) and the app image
 make pull-model                  # pulls $OLLAMA_MODEL (default qwen2.5-coder:3b)
 make poc SAMPLE=01-payroll       # = uv run --project engine python engine/poc.py --target python samples/01-payroll
 make poc SAMPLE=01-payroll TARGET=php
@@ -140,7 +148,6 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 
 ## Open decisions (ask before assuming)
 
-- UI: pure vanilla JS, or add htmx for interactivity without a build step?
 - File I/O: emulate fixed-width sequential files, or translate them to CSV/DB?
 - Which Ollama models go into the first benchmark? (depends on local GPU/RAM)
 - Beyond our own small samples: where do realistic, larger programs come from (for the benchmark), and what licence do they have?

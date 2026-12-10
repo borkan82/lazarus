@@ -37,17 +37,20 @@ Requirements: Docker, `make`, [uv](https://docs.astral.sh/uv/).
 
 ```bash
 cp .env.example .env
-make up            # start Ollama
-make build         # build the sandbox images
+make build         # build the sandbox images and the app image
+make up            # start Ollama, PostgreSQL, Redis and the web app
 make pull-model    # qwen2.5-coder:3b by default (OLLAMA_MODEL in .env)
+make app-install   # PHP dependencies (Composer runs in the app container)
+make migrate       # create the database tables
+# web app: http://127.0.0.1:8080
 
 make poc SAMPLE=01-payroll              # Python target
 make poc SAMPLE=01-payroll TARGET=php
 make poc-all TARGET=php                 # every sample in samples/
 make explain SAMPLE=03-invoice          # .work/03-invoice/explain/explanation.md
 
-make test          # pytest
-make lint          # ruff + mypy --strict
+make test          # pytest + PHPUnit
+make lint          # ruff + mypy --strict, php-cs-fixer + PHPStan level 8
 ```
 
 Each run writes the translation and a JSON record (model, prompt version, seed,
@@ -57,6 +60,7 @@ result) to `.work/<sample>/<target>/`.
 
 | Path | What |
 |---|---|
+| `app/` | PHP 8.3 web app, no framework: router, CSRF, PDO repositories, SQL migrations, plain PHP templates |
 | `engine/` | Python engine: COBOL reader, PIC type rules, runtime helpers, prompts, Ollama client, sandbox runner |
 | `sandboxes/` | Docker images that run COBOL and generated code with no network and a read-only file system |
 | `samples/` | Sample COBOL programs with input and expected output |

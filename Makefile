@@ -7,17 +7,20 @@ TARGET ?= python
 MODE ?= paragraphs
 SAMPLES := $(sort $(notdir $(wildcard samples/[0-9]*)))
 ENGINE := uv run --project engine
+# PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
+APP := docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer app
 
-.PHONY: up down build pull-model poc poc-all explain explain-all test lint format bench
+.PHONY: up down build pull-model poc poc-all explain explain-all app-install migrate test test-engine test-app lint lint-engine lint-app format bench
 
-up:            ## start Ollama
+up:            ## start Ollama, PostgreSQL, Redis and the web app (http://127.0.0.1:8080)
 	docker compose up -d
 
 down:
 	docker compose down
 
-build:         ## build the sandbox images
+build:         ## build the sandbox images and the app image
 	docker compose --profile sandbox build
+	docker compose build app
 
 pull-model:    ## download $(OLLAMA_MODEL) into the Ollama container
 	docker compose exec ollama ollama pull $(OLLAMA_MODEL)
@@ -38,14 +41,32 @@ explain-all:   ## explain every sample, keep going on failure
 		$(ENGINE) python engine/explain.py samples/$$s || status=1; echo; \
 	done; exit $$status
 
-test:          ## pytest (engine); phpunit joins when app/ exists
+app-install:   ## composer install for the web app
+	$(APP) composer install --no-interaction --no-progress
+
+migrate:       ## apply pending SQL migrations (app/migrations)
+	$(APP) php bin/migrate.php
+
+test: test-engine test-app   ## pytest (engine) + phpunit (app)
+
+test-engine:
 	cd engine && uv run pytest
 
-lint:          ## ruff + mypy (engine); php-cs-fixer + phpstan join when app/ exists
+test-app:
+	$(APP) vendor/bin/phpunit
+
+lint: lint-engine lint-app   ## ruff + mypy (engine), php-cs-fixer + phpstan (app)
+
+lint-engine:
 	cd engine && uv run ruff check . && uv run ruff format --check . && uv run mypy
+
+lint-app:
+	$(APP) vendor/bin/php-cs-fixer check --diff --show-progress=none
+	$(APP) vendor/bin/phpstan analyse --no-progress --memory-limit=512M
 
 format:
 	cd engine && uv run ruff format . && uv run ruff check --fix .
+	$(APP) vendor/bin/php-cs-fixer fix
 
 bench:
 	@echo "The benchmark runner comes in Phase 4." && exit 1
