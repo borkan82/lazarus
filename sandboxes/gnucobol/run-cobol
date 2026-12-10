@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compile one COBOL source file and run it, passing stdin through.
-# Usage: run-cobol /samples/<name>/program.cbl
+# Usage: run-cobol /work/<key>/program.cbl
 # Exit codes: 3 = compile error, 124 = timeout, otherwise the program's own.
 set -eu
 

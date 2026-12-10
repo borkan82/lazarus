@@ -65,7 +65,7 @@ packages are allowed where writing it yourself makes no sense
 
 ---
 
-## 3. What is built (Phases 1–2)
+## 3. What is built (Phases 1–3)
 
 ```
 engine/poc.py  --target python|php  [--mode paragraphs|program]  samples/01-payroll
@@ -112,6 +112,24 @@ a draft, never as correct.
 | Ollama client | `engine/src/engine/llm/ollama_client.py` | `httpx`, one non-streaming call, `temperature=0`, fixed seed |
 | Sandboxes | `sandboxes/gnucobol`, `sandboxes/python`, `sandboxes/php` (PHP 8.3 CLI + `bcmath`), `docker-compose.yml` | A fresh `docker compose run --rm` per run |
 | Output diff | `engine/src/engine/verify/diff.py` | Exact byte comparison (only CRLF/LF is forgiven); spaces shown as `·` |
+
+### Service (Phase 3)
+
+```
+PHP app ──INSERT job (queued)──▶ PostgreSQL ◀──claim / results── worker (host)
+   │                                                               ▲  │
+   └──LPUSH cobol:jobs <id>──▶ Redis ──BLMOVE → cobol:jobs:working─┘  │
+   └──HTTP /parse, /models──▶ engine-api (container, rules only)      ▼
+                                                     engine.pipeline → Ollama, sandboxes
+```
+
+| Part | Where | Notes |
+|---|---|---|
+| Pipeline | `engine/src/engine/pipeline.py` | analyse, run_reference, translate, explain; shared by `poc.py`, `explain.py` and the worker. Each run works in `.work/<key>/` with `program.cbl` |
+| Worker | `engine/src/engine/jobs/worker.py` (`make worker`) | On the host, one job at a time. Stores explanations, translations and their test runs; a stopped worker's jobs are put back on start |
+| Queue | `engine/src/engine/jobs/queue.py` | `LPUSH cobol:jobs`, `BLMOVE` to `cobol:jobs:working` while running |
+| Store | `engine/src/engine/jobs/store.py` | psycopg, parameters only; schema from `app/migrations/` |
+| Engine API | `engine/src/engine/api.py`, `engine/Dockerfile` | `GET /health`, `GET /models`, `POST /parse` (supported or not, with the reason) |
 
 ### Sandbox isolation
 
@@ -174,12 +192,13 @@ cobol-modernizer/
 │
 ├── engine/ †                     # Python 3.12
 │   ├── pyproject.toml †          # uv, ruff, mypy --strict, pytest
+│   ├── Dockerfile †              # the engine-api image
 │   ├── poc.py †                  # Phase 1–2 CLI: translate + prove
 │   ├── explain.py †              # Phase 2 CLI: explain + rule checks
 │   ├── src/engine/
-│   │   ├── main.py               # FastAPI entry point
-│   │   ├── worker.py             # consumes the Redis job queue
-│   │   ├── api/                  # analyze, translate, verify, benchmark
+│   │   ├── pipeline.py †         # analyse, reference runs, translate, explain
+│   │   ├── api.py †              # FastAPI: /health, /models, /parse
+│   │   ├── jobs/ †               # worker.py †, queue.py † (Redis), store.py † (PostgreSQL)
 │   │   ├── cobol/
 │   │   │   ├── data_division.py †
 │   │   │   ├── datatypes.py †    # PIC clause → types
@@ -313,15 +332,14 @@ Schema changes only through plain SQL migrations in `app/migrations/`.
 
 ## 7. API sketch (Phase 3)
 
-**AI engine (FastAPI, internal)**
+**AI engine (FastAPI, internal)**: built. Slow work goes through the queue, not this API.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/analyze` | Parse + explain a program |
-| POST | `/translate` | Translate to `python` or `php` |
-| POST | `/verify` | Run equivalence tests |
-| POST | `/benchmark` | Run models × samples × targets |
-| GET | `/models` | List available Ollama models |
+| GET | `/health` | The service is up |
+| GET | `/models` | Models Ollama has pulled |
+| POST | `/parse` | Can this source be translated? Rules only: `supported`, `error`, program id, paragraphs |
+| POST | `/benchmark` | Phase 4 |
 
 **PHP web app (public REST, JSON)**
 
@@ -375,9 +393,9 @@ per second" view.
       sample/target pairs in paragraph mode, and often returns the same body after a repair
 
 ### Phase 3: Service + UI, in progress
-- [ ] FastAPI wrapper around the engine
+- [x] FastAPI wrapper around the engine (`/health`, `/models`, `/parse`)
 - [x] Custom PHP app: router, request/response, CSRF, PDO repositories, SQL migrations
-- [ ] Redis job queue: PHP pushes, Python worker consumes, UI polls the status
+- [ ] Redis job queue: PHP pushes, Python worker consumes, UI polls the status (worker side done)
 - [ ] Side-by-side view: COBOL | explanation | Python | PHP
 - [ ] Test results per translation
 

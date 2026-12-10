@@ -100,3 +100,17 @@ class OllamaClient:
             duration_s=int(data.get("total_duration", 0)) / 1e9,
             truncated=data.get("done_reason") == "length",
         )
+
+    def models(self) -> list[str]:
+        """The names of the models Ollama has pulled, sorted."""
+        try:
+            response = self._client.get("/api/tags", timeout=10.0)
+        except httpx.HTTPError as exc:
+            raise OllamaError(f"cannot reach Ollama at {self.base_url}: {exc}") from exc
+        if response.status_code != 200:
+            raise OllamaError(f"Ollama returned HTTP {response.status_code}: {response.text[:300]}")
+        data: Any = response.json()
+        models = data.get("models") if isinstance(data, dict) else None
+        if not isinstance(models, list):
+            raise OllamaError("Ollama response has no 'models' list")
+        return sorted(str(m["name"]) for m in models if isinstance(m, dict) and "name" in m)

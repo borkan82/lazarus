@@ -10,7 +10,7 @@ ENGINE := uv run --project engine
 # PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
 APP := docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer app
 
-.PHONY: up down build pull-model poc poc-all explain explain-all app-install migrate test test-engine test-app lint lint-engine lint-app format bench
+.PHONY: up down build pull-model poc poc-all explain explain-all worker app-install migrate test test-engine test-app lint lint-engine lint-app format bench
 
 up:            ## start Ollama, PostgreSQL, Redis and the web app (http://127.0.0.1:8080)
 	docker compose up -d
@@ -20,7 +20,7 @@ down:
 
 build:         ## build the sandbox images and the app image
 	docker compose --profile sandbox build
-	docker compose build app
+	docker compose build app engine-api
 
 pull-model:    ## download $(OLLAMA_MODEL) into the Ollama container
 	docker compose exec ollama ollama pull $(OLLAMA_MODEL)
@@ -40,6 +40,9 @@ explain-all:   ## explain every sample, keep going on failure
 	@status=0; for s in $(SAMPLES); do \
 		$(ENGINE) python engine/explain.py samples/$$s || status=1; echo; \
 	done; exit $$status
+
+worker:        ## run queued jobs from the web app (on the host; Ctrl+C stops after the current job)
+	$(ENGINE) python -m engine.jobs.worker
 
 app-install:   ## composer install for the web app
 	$(APP) composer install --no-interaction --no-progress

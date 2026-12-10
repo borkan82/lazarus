@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +29,7 @@ class RunResult:
     stderr: bytes
     returncode: int
     timed_out: bool = False
+    duration_s: float = 0.0  # wall time of the container run, start included
 
     @property
     def ok(self) -> bool:
@@ -39,9 +41,9 @@ class Sandbox:
         self.project_dir = project_dir
         self.compose_file = project_dir / "docker-compose.yml"
 
-    def run_cobol(self, sample: str, stdin: bytes) -> RunResult:
-        """Compile and run ``samples/<sample>/program.cbl`` in the gnucobol sandbox."""
-        return self._run("gnucobol", ["run-cobol", f"/samples/{_check(sample)}/program.cbl"], stdin)
+    def run_cobol(self, key: str, stdin: bytes) -> RunResult:
+        """Compile and run ``.work/<key>/program.cbl`` in the gnucobol sandbox."""
+        return self._run("gnucobol", ["run-cobol", f"/work/{check_name(key)}/program.cbl"], stdin)
 
     def run_python(self, sample: str, stdin: bytes) -> RunResult:
         """Run ``.work/<sample>/python/translated.py`` in the python sandbox.
@@ -50,7 +52,7 @@ class Sandbox:
         ``-I``, keeps the script's own (read-only) directory on ``sys.path`` so
         the translation can import ``cobol_runtime`` copied next to it.
         """
-        script = f"/work/{_check(sample)}/python/translated.py"
+        script = f"/work/{check_name(sample)}/python/translated.py"
         command = ["timeout", str(RUN_TIMEOUT_S), "python", "-E", "-s", script]
         return self._run("python", command, stdin)
 
@@ -59,7 +61,7 @@ class Sandbox:
 
         The translation requires ``cobol_runtime.php`` copied next to it.
         """
-        script = f"/work/{_check(sample)}/php/translated.php"
+        script = f"/work/{check_name(sample)}/php/translated.php"
         command = ["timeout", str(RUN_TIMEOUT_S), "php", script]
         return self._run("php", command, stdin)
 
@@ -80,6 +82,7 @@ class Sandbox:
             service,
             *args,
         ]
+        started = time.monotonic()
         try:
             proc = subprocess.run(
                 command, input=stdin, capture_output=True, timeout=CLIENT_TIMEOUT_S, check=False
@@ -87,13 +90,24 @@ class Sandbox:
         except FileNotFoundError as exc:
             raise SandboxError("docker is not installed or not on PATH") from exc
         except subprocess.TimeoutExpired as exc:
-            return RunResult(_bytes(exc.stdout), _bytes(exc.stderr), -1, timed_out=True)
+            return RunResult(
+                _bytes(exc.stdout),
+                _bytes(exc.stderr),
+                -1,
+                timed_out=True,
+                duration_s=time.monotonic() - started,
+            )
         return RunResult(
-            proc.stdout, proc.stderr, proc.returncode, timed_out=proc.returncode == 124
+            proc.stdout,
+            proc.stderr,
+            proc.returncode,
+            timed_out=proc.returncode == 124,
+            duration_s=time.monotonic() - started,
         )
 
 
-def _check(name: str) -> str:
+def check_name(name: str) -> str:
+    """A work folder name: one safe path segment, checked before Docker runs."""
     if not _SAFE_NAME.match(name):
         raise SandboxError(f"unsafe sample name {name!r}")
     return name

@@ -51,6 +51,18 @@ services:
     ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
     volumes: [redisdata:/data]
 
+  engine-api:
+    build: ./engine
+    image: cobol-modernizer/engine-api
+    ports: ["127.0.0.1:${ENGINE_API_PORT:-8000}:8000"]
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:3b}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
   app:
     build: ./app
     image: cobol-modernizer/app
@@ -64,15 +76,17 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-cobol}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      ENGINE_API_URL: http://engine-api:8000
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_started}
+      engine-api: {condition: service_started}
 
   gnucobol:
     <<: *sandbox
     build: ./sandboxes/gnucobol
     image: cobol-modernizer/gnucobol
-    volumes: [./samples:/samples:ro]
+    volumes: [./.work:/work:ro]
 
   python:
     <<: *sandbox

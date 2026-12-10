@@ -42,6 +42,7 @@ make up            # start Ollama, PostgreSQL, Redis and the web app
 make pull-model    # qwen2.5-coder:3b by default (OLLAMA_MODEL in .env)
 make app-install   # PHP dependencies (Composer runs in the app container)
 make migrate       # create the database tables
+make worker        # in its own terminal: runs the jobs the web app queues
 # web app: http://127.0.0.1:8080
 
 make poc SAMPLE=01-payroll              # Python target
@@ -61,7 +62,7 @@ result) to `.work/<sample>/<target>/`.
 | Path | What |
 |---|---|
 | `app/` | PHP 8.3 web app, no framework: router, CSRF, PDO repositories, SQL migrations, plain PHP templates |
-| `engine/` | Python engine: COBOL reader, PIC type rules, runtime helpers, prompts, Ollama client, sandbox runner |
+| `engine/` | Python engine (pipeline, job worker, internal FastAPI): COBOL reader, PIC type rules, runtime helpers, prompts, Ollama client, sandbox runner |
 | `sandboxes/` | Docker images that run COBOL and generated code with no network and a read-only file system |
 | `samples/` | Sample COBOL programs with input and expected output |
 | `docs/architecture.md` | Design, roadmap, decisions |

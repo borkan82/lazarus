@@ -33,7 +33,9 @@ Decisions:
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
 - The repair loop stops early when a repair returns identical code.
 - UI: vanilla JS (`fetch()` + polling), no htmx and no frontend framework.
-- The job worker runs on the host (`make worker`, with `uv`), like `poc.py`, so no container gets the Docker socket. PostgreSQL and Redis publish their ports on `127.0.0.1` only.
+- The job worker runs on the host (`make worker`, with `uv`), like `poc.py`, so no container gets the Docker socket. PostgreSQL and Redis publish their ports on `127.0.0.1` only. The internal FastAPI (`engine-api`) runs in a container: rules only, no generated code, no socket.
+- The pipeline lives in `engine/src/engine/pipeline.py`; `poc.py`, `explain.py` and the worker only call it. Every run works in `.work/<key>/` (a sample name or `job-<id>`) with `program.cbl`; all sandboxes mount `.work` read-only.
+- Queue protocol: the app inserts the `job` row (status `queued`), then `LPUSH cobol:jobs <id>`; the worker moves the id to `cobol:jobs:working` while it runs it. PostgreSQL holds the status; a job is `done` when the pipeline ran to the end (the translation's own status says whether it passed) and `failed` only when it could not run, with a message for the user.
 - Test cases of an uploaded program are inputs only: the reference output is what GnuCOBOL prints for the original program. The samples keep their hand-checked `expected_output.txt`, and the original must still match it.
 - No login in Phase 3: the app is local and published on `127.0.0.1` only.
 - PHP tools (Composer, PHPUnit, PHPStan, php-cs-fixer) run inside the `app` container; the PHP in WSL is 7.4.
@@ -74,6 +76,7 @@ make bench       # run the benchmark (Phase 4+)
 # Phase 3
 make app-install                 # composer install, in the app container
 make migrate                     # apply pending app/migrations/*.sql
+make worker                      # run queued jobs (on the host); Ctrl+C stops after the current job
 
 # Phase 1–2
 make build                       # build the sandbox images (gnucobol, python, php) and the app image
