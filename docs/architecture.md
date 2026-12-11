@@ -130,6 +130,10 @@ PHP app ──INSERT job (queued)──▶ PostgreSQL ◀──claim / results�
 | Queue | `engine/src/engine/jobs/queue.py` | `LPUSH cobol:jobs`, `BLMOVE` to `cobol:jobs:working` while running |
 | Store | `engine/src/engine/jobs/store.py` | psycopg, parameters only; schema from `app/migrations/` |
 | Engine API | `engine/src/engine/api.py`, `engine/Dockerfile` | `GET /health`, `GET /models`, `POST /parse` (supported or not, with the reason) |
+| Upload | `app/src/Service/ProgramService.php` | `.cbl`/`.cob`/`.cobol`, at most 256 KB, UTF-8 text; checked by `POST /parse` before it is stored, so a program the pipeline cannot handle is refused with the reason. Test inputs: 1–16 files of at most 64 KB, stored with no expected output |
+| Jobs | `app/src/Service/JobService.php`, `RedisJobQueue.php` | Insert the row, then `LPUSH`; an active job of the same kind and target is given back instead of a second one; if Redis is down the job is marked `failed` with a message |
+| Program page | `app/templates/program.php`, `app/public/assets/js/program.js` | COBOL, explanation, Python and PHP side by side; per-case test results with the diff, the reference and the stderr. The script polls `/api/programs/{id}/jobs` every 3 s while a job is active and reloads when one finishes |
+| Wiring | `app/src/Application.php` | Builds controllers, services and routes; `bootstrap.php` passes the real session, engine client and queue, tests pass fakes |
 
 ### Sandbox isolation
 
@@ -172,9 +176,10 @@ cobol-modernizer/
 │   │   ├── index.php †           # single entry point
 │   │   └── assets/
 │   │       ├── css/app.css
-│   │       └── js/               # vanilla JS: upload, job polling, diff view
+│   │       └── js/ †             # vanilla JS: program.js polls the job status
 │   ├── src/ †
-│   │   ├── bootstrap.php †       # config, PDO, Redis, constructor wiring
+│   │   ├── bootstrap.php †       # the real dependencies: PDO, Redis, engine-api
+│   │   ├── Application.php †     # constructor wiring and routes
 │   │   ├── Http/ †
 │   │   │   ├── Router.php †      # method + path → controller
 │   │   │   ├── Request.php †
@@ -184,9 +189,7 @@ cobol-modernizer/
 │   │   ├── Controller/ †         # thin
 │   │   ├── Model/ †              # plain readonly classes
 │   │   ├── Repository/ †         # PDO, prepared statements only
-│   │   ├── Queue/
-│   │   │   └── JobQueue.php      # push jobs to Redis, read status
-│   │   └── Service/ †            # logic
+│   │   └── Service/ †            # logic; EngineClient (engine-api), JobQueue (Redis)
 │   ├── templates/ †              # plain PHP views, output escaped with e()
 │   └── tests/ †                  # PHPUnit; database tests use a throwaway schema each
 │
@@ -341,15 +344,19 @@ Schema changes only through plain SQL migrations in `app/migrations/`.
 | POST | `/parse` | Can this source be translated? Rules only: `supported`, `error`, program id, paragraphs |
 | POST | `/benchmark` | Phase 4 |
 
-**PHP web app (public REST, JSON)**
+**PHP web app (REST, JSON)**: built, except the benchmark endpoints. A POST
+needs the session's CSRF token in the `X-CSRF-Token` header. Uploads go through
+the HTML form (`POST /projects/{id}/programs`, multipart).
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/projects/{id}/programs` | Upload COBOL |
-| POST | `/api/programs/{id}/translate` | Queue a translation job |
-| GET | `/api/translations/{id}` | Status, code, test results |
-| POST | `/api/benchmarks` | Start a benchmark run |
-| GET | `/api/benchmarks/{id}` | Score table |
+| GET | `/api/programs/{id}` | The program, its test case names, the latest explanation and the latest translation per target |
+| POST | `/api/programs/{id}/jobs` | Queue a job: `{"kind": "explain"}` or `{"kind": "translate", "target": "python"\|"php"}`. 202 with the job; an active job of the same kind and target is given back |
+| GET | `/api/programs/{id}/jobs` | The latest 20 jobs, newest first (the page polls this) |
+| GET | `/api/jobs/{id}` | One job: `queued`, `running`, `done` or `failed` with `error` |
+| GET | `/api/translations/{id}` | Code, status, attempts, stop reason and the test runs of the last attempt |
+| POST | `/api/benchmarks` | Phase 4 |
+| GET | `/api/benchmarks/{id}` | Phase 4 |
 
 ---
 
@@ -395,9 +402,11 @@ per second" view.
 ### Phase 3: Service + UI, in progress
 - [x] FastAPI wrapper around the engine (`/health`, `/models`, `/parse`)
 - [x] Custom PHP app: router, request/response, CSRF, PDO repositories, SQL migrations
-- [ ] Redis job queue: PHP pushes, Python worker consumes, UI polls the status (worker side done)
-- [ ] Side-by-side view: COBOL | explanation | Python | PHP
-- [ ] Test results per translation
+- [x] Redis job queue: PHP pushes, Python worker consumes, UI polls the status
+- [x] Upload a program with test inputs, checked by `/parse`; the reference output comes from GnuCOBOL
+- [x] Side-by-side view: COBOL | explanation | Python | PHP
+- [x] Test results per translation, with diffs
+- [ ] `bin/import-samples.php`: the 5 samples as a demo project
 
 ### Phase 4: Benchmark
 - [ ] Multi-model runner

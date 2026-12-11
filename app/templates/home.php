@@ -16,7 +16,7 @@ declare(strict_types=1);
 <?php else : ?>
     <ul class="list">
         <?php foreach ($projects as $project) : ?>
-            <li><?= e($project->name) ?> <span class="muted">created <?= e($project->createdAt->format('Y-m-d')) ?></span></li>
+            <li><a href="/projects/<?= e((string) $project->id) ?>"><?= e($project->name) ?></a> <span class="muted">created <?= e($project->createdAt->format('Y-m-d')) ?></span></li>
         <?php endforeach ?>
     </ul>
 <?php endif ?>

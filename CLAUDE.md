@@ -38,6 +38,9 @@ Decisions:
 - Queue protocol: the app inserts the `job` row (status `queued`), then `LPUSH cobol:jobs <id>`; the worker moves the id to `cobol:jobs:working` while it runs it. PostgreSQL holds the status; a job is `done` when the pipeline ran to the end (the translation's own status says whether it passed) and `failed` only when it could not run, with a message for the user.
 - Test cases of an uploaded program are inputs only: the reference output is what GnuCOBOL prints for the original program. The samples keep their hand-checked `expected_output.txt`, and the original must still match it.
 - No login in Phase 3: the app is local and published on `127.0.0.1` only.
+- An upload (`.cbl`/`.cob`/`.cobol`, at most 256 KB, UTF-8 text, 1–16 input files of at most 64 KB) is checked by engine-api `POST /parse` before it is stored: what the pipeline cannot handle is refused with the reason, never stored and failed later. The JSON API takes the CSRF token in `X-CSRF-Token`.
+- `predis/predis` is on 3.x: Composer's security advisories block every 2.x release.
+- The app container never shows PHP errors to the browser (`display_errors = Off`, errors go to the log).
 - PHP tools (Composer, PHPUnit, PHPStan, php-cs-fixer) run inside the `app` container; the PHP in WSL is 7.4.
 - Translation uses paragraph mode by default: rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 

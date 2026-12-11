@@ -68,3 +68,159 @@ button {
     border-radius: 4px;
     cursor: pointer;
 }
+
+main.wide {
+    max-width: 110rem;
+}
+
+a {
+    color: var(--accent);
+}
+
+h2 {
+    margin-top: 1.75rem;
+}
+
+.crumbs {
+    margin: 0;
+    color: var(--muted);
+}
+
+.hint {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--muted);
+}
+
+.card h2 {
+    margin: 0 0 0.5rem;
+}
+
+.card {
+    max-width: 36rem;
+    margin-top: 1.5rem;
+}
+
+.table {
+    border-collapse: collapse;
+}
+
+.table th,
+.table td {
+    padding: 0.35rem 0.75rem 0.35rem 0;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border);
+}
+
+.table .num {
+    text-align: right;
+}
+
+.job-error pre {
+    margin: 0;
+    white-space: pre-wrap;
+    color: var(--error);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.status,
+.badge {
+    display: inline-block;
+    padding: 0.05rem 0.45rem;
+    font-size: 0.8rem;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+}
+
+.status-running,
+.status-queued {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+.status-done,
+.badge-ok {
+    color: #1e6b34;
+    border-color: #1e6b34;
+}
+
+.status-failed,
+.badge-bad {
+    color: var(--error);
+    border-color: var(--error);
+}
+
+.panes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+}
+
+.pane {
+    min-width: 0;
+    padding: 0 1rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.pane h2 {
+    margin-top: 0.75rem;
+}
+
+.pane .code {
+    max-height: 70vh;
+}
+
+.code {
+    overflow: auto;
+    padding: 0.75rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    background: var(--panel);
+    border-radius: 4px;
+}
+
+.paragraphs dt {
+    margin-top: 0.5rem;
+    font-family: ui-monospace, monospace;
+    font-weight: 600;
+}
+
+.paragraphs dd {
+    margin-left: 1rem;
+}
+
+.problems {
+    color: var(--error);
+}
+
+.run {
+    margin: 0.5rem 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.run summary {
+    cursor: pointer;
+}
+
+.run h3 {
+    margin: 0.75rem 0 0.25rem;
+    font-size: 0.9rem;
+}
+
+.outputs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+    gap: 1rem;
+}

@@ -15,6 +15,7 @@ final readonly class Config
         public string $dbPassword,
         public string $redisHost,
         public int $redisPort,
+        public string $engineApiUrl,
     ) {
     }
 
@@ -29,6 +30,7 @@ final readonly class Config
             dbPassword: $env['DB_PASSWORD'] ?? 'cobol',
             redisHost: $env['REDIS_HOST'] ?? '127.0.0.1',
             redisPort: (int) ($env['REDIS_PORT'] ?? 6379),
+            engineApiUrl: rtrim($env['ENGINE_API_URL'] ?? 'http://127.0.0.1:8000', '/'),
         );
     }
 

@@ -38,4 +38,22 @@ abstract class DatabaseTestCase extends TestCase
     {
         $this->pdo->exec("DROP SCHEMA {$this->schema} CASCADE");
     }
+
+    /** @return array<mixed> every row of a fixed query, fetched in the given mode */
+    protected function rows(string $sql, int $mode = PDO::FETCH_ASSOC): array
+    {
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute();
+
+        return $statement->fetchAll($mode);
+    }
+
+    /** The first column of the first row of a fixed query. */
+    protected function scalar(string $sql): mixed
+    {
+        $statement = $this->pdo->prepare($sql);
+        $statement->execute();
+
+        return $statement->fetchColumn();
+    }
 }

@@ -13,6 +13,7 @@ final readonly class Request
      * @param array<string, mixed> $query
      * @param array<string, mixed> $body  form fields, or the decoded JSON object
      * @param array<string, string> $headers
+     * @param array<string, list<UploadedFile>> $files
      */
     public function __construct(
         public string $method,
@@ -20,6 +21,7 @@ final readonly class Request
         public array $query = [],
         public array $body = [],
         array $headers = [],
+        public array $files = [],
     ) {
         $this->headers = array_change_key_case($headers, CASE_LOWER);
     }
@@ -36,8 +38,10 @@ final readonly class Request
                 $headers[str_replace('_', '-', substr($key, 5))] = $value;
             }
         }
-        if (is_string($_SERVER['CONTENT_TYPE'] ?? null)) {
-            $headers['content-type'] = $_SERVER['CONTENT_TYPE'];
+        foreach (['CONTENT_TYPE' => 'content-type', 'CONTENT_LENGTH' => 'content-length'] as $key => $name) {
+            if (is_string($_SERVER[$key] ?? null)) {
+                $headers[$name] = $_SERVER[$key];
+            }
         }
 
         $body = $_POST;
@@ -49,7 +53,14 @@ final readonly class Request
         /** @var array<string, mixed> $query */
         $query = $_GET;
         /** @var array<string, mixed> $body */
-        return new self($method, is_string($path) && $path !== '' ? $path : '/', $query, $body, $headers);
+        return new self(
+            $method,
+            is_string($path) && $path !== '' ? $path : '/',
+            $query,
+            $body,
+            $headers,
+            UploadedFile::fromGlobals($_FILES),
+        );
     }
 
     /** A form or JSON field as a string, or null when it is missing or not a string. */
@@ -58,6 +69,12 @@ final readonly class Request
         $value = $this->body[$key] ?? null;
 
         return is_string($value) ? $value : null;
+    }
+
+    /** @return list<UploadedFile> */
+    public function files(string $field): array
+    {
+        return $this->files[$field] ?? [];
     }
 
     public function header(string $name): ?string

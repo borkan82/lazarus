@@ -22,6 +22,11 @@ final readonly class ProjectService
         return $this->projects->all();
     }
 
+    public function find(int $id): ?Project
+    {
+        return $this->projects->find($id);
+    }
+
     /** @throws ValidationError */
     public function create(string $name): Project
     {

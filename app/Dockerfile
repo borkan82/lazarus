@@ -15,7 +15,7 @@ RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' \
         /etc/apache2/sites-available/*.conf /etc/apache2/apache2.conf \
     && printf '<Directory /var/www/app/public>\n    AllowOverride All\n</Directory>\n' \
         > /etc/apache2/conf-enabled/app.conf \
-    && printf 'expose_php = Off\nupload_max_filesize = 1M\npost_max_size = 2M\n' \
+    && printf 'expose_php = Off\ndisplay_errors = Off\ndisplay_startup_errors = Off\nlog_errors = On\nupload_max_filesize = 1M\npost_max_size = 2M\nmax_file_uploads = 20\n' \
         > "$PHP_INI_DIR/conf.d/app.ini"
 
 WORKDIR /var/www/app

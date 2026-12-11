@@ -32,6 +32,9 @@ final class Kernel
 
     public function handle(Request $request): Response
     {
+        if (self::bodyDropped($request)) {
+            return Router::error($request, 413, 'The upload is too large (2 MB at most in all).');
+        }
         if (in_array($request->method, self::STATE_CHANGING, true) && !$this->csrf->validFor($request)) {
             return Router::error($request, 403, 'Missing or invalid CSRF token. Reload the page and try again.');
         }
@@ -42,5 +45,15 @@ final class Kernel
 
             return Router::error($request, 500, 'Internal error. The details are in the server log.');
         }
+    }
+
+    /** PHP drops the whole form, the token included, when a POST is over post_max_size. */
+    private static function bodyDropped(Request $request): bool
+    {
+        return $request->method === 'POST'
+            && $request->body === []
+            && $request->files === []
+            && (int) $request->header('content-length') > 0
+            && str_starts_with(strtolower($request->header('content-type') ?? ''), 'multipart/form-data');
     }
 }
