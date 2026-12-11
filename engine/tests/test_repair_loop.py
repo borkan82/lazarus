@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from engine.llm.ollama_client import Generation
@@ -9,12 +11,16 @@ from engine.translate.repair_loop import (
     STOP_IDENTICAL,
     STOP_MAX_ATTEMPTS,
     STOP_PASSED,
+    STOP_SAME_PROMPT,
     TRUNCATED_REPLY_LINES,
     Attempt,
     Case,
     LoopResult,
+    Proposal,
+    RepeatedPromptError,
     clean_stderr,
     error_summary,
+    run_until_equivalent,
     translate_until_equivalent,
 )
 from engine.verify.sandbox import RunResult
@@ -313,3 +319,32 @@ def test_repair_prompt_is_versioned_with_placeholders() -> None:
     prompt = repair_prompt()
     assert prompt.version >= 1
     assert prompt.placeholders == {"TASK", "PREVIOUS_CODE", "FAILURE"}
+
+
+def _proposer(raise_on: int) -> Callable[[Attempt | None], Proposal]:
+    calls: list[Attempt | None] = []
+
+    def propose(previous: Attempt | None) -> Proposal:
+        calls.append(previous)
+        if len(calls) == raise_on:
+            raise RepeatedPromptError("paragraph X would get the same prompt")
+        return Proposal("p@v1", reply("bad"), code="bad")
+
+    return propose
+
+
+def test_a_repeated_prompt_stops_the_loop_without_another_attempt() -> None:
+    sandbox = FakeSandbox({("bad", None): WRONG})
+    result = run_until_equivalent(
+        propose=_proposer(raise_on=2), cases=[BASIC], run=sandbox, max_attempts=5
+    )
+    assert result.stop_reason == STOP_SAME_PROMPT
+    assert result.stop_detail == "paragraph X would get the same prompt"
+    assert len(result.attempts) == 1 and len(sandbox.runs) == 1
+
+
+def test_the_first_proposal_cannot_repeat_a_prompt() -> None:
+    with pytest.raises(ValueError, match="first proposal"):
+        run_until_equivalent(
+            propose=_proposer(raise_on=1), cases=[BASIC], run=FakeSandbox({}), max_attempts=3
+        )

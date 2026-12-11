@@ -12,6 +12,7 @@ from engine.translate.paragraph_mode import cobol_left_in, paragraph_proposer
 from engine.translate.repair_loop import (
     STOP_IDENTICAL,
     STOP_PASSED,
+    STOP_SAME_PROMPT,
     Case,
     LoopResult,
     run_until_equivalent,
@@ -235,3 +236,68 @@ def test_a_repair_that_changes_a_paragraph_keeps_going() -> None:
 
     result = run_loop(model, runner, max_attempts=5)
     assert result.passed and len(result.attempts) == 3 and len(runs) == 1
+
+
+def test_an_unusable_paragraph_that_would_get_the_same_prompt_stops_before_asking() -> None:
+    # Job 7 (02-savings, PHP): one rejected paragraph changed a line that was not the
+    # problem, the other came back unchanged. Its next prompt would be identical, so its
+    # reply would be too, and no third attempt can pass: nothing more is asked.
+    model = Model(
+        {
+            **{name: [reply("ok()")] for name in NAMES},
+            "READ-EMPLOYEE": [
+                reply("# a\nset_ws_eof()"),
+                reply("# b\nset_ws_eof()"),
+                reply("# c\nset_ws_eof()"),
+            ],
+            "CALC-PAY": [reply("set_ws_eof()")],
+        }
+    )
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        raise AssertionError("a rejected body is never run")
+
+    result = run_loop(model, runner, max_attempts=5)
+    assert result.stop_reason == STOP_SAME_PROMPT
+    assert len(result.attempts) == 2
+    assert model.asked == [*NAMES, "READ-EMPLOYEE", "CALC-PAY"]
+    assert result.stop_detail is not None
+    assert "paragraph CALC-PAY would get the same prompt" in result.stop_detail
+    assert "READ-EMPLOYEE" not in result.stop_detail
+
+
+def test_a_repair_whose_prompts_would_all_repeat_stops_before_asking() -> None:
+    # The same body, once fenced and once bare: the replies differ, the next prompt does not.
+    model = Model(
+        {
+            **{name: [reply("ok()")] for name in NAMES},
+            "CALC-PAY": [reply("broken()"), Generation("broken()", "m", 100, 10, 0.5)],
+        }
+    )
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        line = next(i for i, text in enumerate(code.splitlines(), 1) if "broken()" in text)
+        stderr = f'  File "/w/translated.py", line {line}, in calc_pay\nNameError: broken\n'
+        return RunResult(b"", stderr.encode(), 1)
+
+    result = run_loop(model, runner, max_attempts=5)
+    assert result.stop_reason == STOP_SAME_PROMPT
+    assert len(result.attempts) == 2
+    assert model.asked == [*NAMES, "CALC-PAY"]
+    assert "every paragraph asked for again (CALC-PAY)" in (result.stop_detail or "")
+
+
+def test_a_usable_paragraph_with_a_repeated_prompt_does_not_stop_the_others() -> None:
+    model = Model(
+        {
+            **{name: [reply("ok()")] for name in NAMES},
+            "MAIN-PARA": [reply("a()"), reply("b()"), reply("fixed()")],
+        }
+    )
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        return RunResult(b"OUT\n" if "fixed()" in code else b"WRONG\n", b"", 0)
+
+    result = run_loop(model, runner, max_attempts=5)
+    assert result.passed and len(result.attempts) == 3
+    assert result.stop_detail is None

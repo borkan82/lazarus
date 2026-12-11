@@ -78,7 +78,7 @@ engine/poc.py  --target python|php  [--mode paragraphs|program]  samples/01-payr
    │    program mode: Ollama writes the whole program (prompt + types + source)
    │       temperature 0, fixed seed
    └─4─ run it in the python or php sandbox on every case → ✅ or a diff;
-           on failure, repair with the error (stops early on identical code);
+           on failure, repair with the error (stops early on identical code, or before a repeated prompt);
            paragraphs mode repairs only the paragraph that crashed, else all
            result record in .work/<sample>/<target>/translation.json
 

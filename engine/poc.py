@@ -9,7 +9,8 @@ Steps:
   3. ask Ollama for a translation (temperature 0, fixed seed), run it in the
      target's sandbox on every case and compare with the COBOL output;
      on a crash or a difference, send the error back to the model and try again,
-     up to --max-attempts translations in total (stops early on identical code)
+     up to --max-attempts translations in total (stops early on identical code,
+     or before a repair prompt that would repeat)
 
 Modes:
   paragraphs (default)  rules generate the whole program except the paragraph
@@ -242,6 +243,8 @@ def _report(name: str, target: Target, outcome: TranslationOutcome) -> int:
         f"❌ {name}: {target.label} not equivalent after {len(result.attempts)} "
         f"attempt(s), stopped: {result.stop_reason} ({SPACE_NOTE})"
     )
+    if result.stop_detail is not None:
+        print(f"  {result.stop_detail}")
     print(_indent(final.failure()))
     print(f"  {translation}")
     return EXIT_FAIL

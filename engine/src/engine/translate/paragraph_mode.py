@@ -18,7 +18,14 @@ from engine.cobol.procedure import Paragraph
 from engine.llm.ollama_client import Generation
 from engine.llm.prompts import Prompt
 from engine.translate.common import TranslationError, extract_code
-from engine.translate.repair_loop import Attempt, Generate, Part, Proposal, Propose
+from engine.translate.repair_loop import (
+    Attempt,
+    Generate,
+    Part,
+    Proposal,
+    Propose,
+    RepeatedPromptError,
+)
 from engine.translate.skeleton import Assembled, Layout, ident
 
 
@@ -76,6 +83,29 @@ class _State:
     shown: dict[str, str] = field(default_factory=dict)  # the model's last body, even if unusable
     unusable: set[str] = field(default_factory=set)
     assembled: Assembled | None = None
+    prompts: dict[str, str] = field(default_factory=dict)  # the last prompt sent per paragraph
+
+
+def _check_not_repeated(prompts: list[tuple[Paragraph, str]], state: _State) -> None:
+    """Raise RepeatedPromptError when the attempt is certain to fail as the last one did.
+
+    With deterministic settings a paragraph that gets the same prompt as last
+    time gets the same reply. So the attempt cannot pass when a paragraph whose
+    reply could not be used would get its last prompt again, and it cannot
+    change at all when every paragraph asked for would.
+    """
+    repeated = [p.name for p, text in prompts if state.prompts.get(p.name) == text]
+    stuck = [name for name in repeated if name in state.unusable]
+    if stuck:
+        raise RepeatedPromptError(
+            f"paragraph {', '.join(stuck)} would get the same prompt as last time,"
+            " and its reply then could not be used"
+        )
+    if prompts and len(repeated) == len(prompts):
+        raise RepeatedPromptError(
+            f"every paragraph asked for again ({', '.join(repeated)}) would get the same"
+            " prompt as last time"
+        )
 
 
 def paragraph_proposer(
@@ -101,21 +131,26 @@ def paragraph_proposer(
             API=api, FUNCTION=ident(paragraph.name), PARAGRAPH=cobol_of(paragraph)
         )
 
+    def prompt_for(paragraph: Paragraph, previous: Attempt | None) -> str:
+        if previous is None:
+            return task_text(paragraph)
+        return repair_prompt.render(
+            TASK=task_text(paragraph).rstrip("\n"),
+            FUNCTION=ident(paragraph.name),
+            PREVIOUS_BODY=state.shown.get(paragraph.name, "(no usable body)"),
+            FAILURE=previous.failure(),
+        )
+
     def propose(previous: Attempt | None) -> Proposal:
         targets = list(layout.paragraphs) if previous is None else _targets(previous)
         label = task_prompt.label if previous is None else repair_prompt.label
+        # Every prompt first: if the attempt cannot turn out differently, ask nothing.
+        prompts = [(paragraph, prompt_for(paragraph, previous)) for paragraph in targets]
+        _check_not_repeated(prompts, state)
         parts: list[Part] = []
-        for paragraph in targets:
+        for paragraph, prompt_text in prompts:
             function = ident(paragraph.name)
-            if previous is None:
-                prompt_text = task_text(paragraph)
-            else:
-                prompt_text = repair_prompt.render(
-                    TASK=task_text(paragraph).rstrip("\n"),
-                    FUNCTION=function,
-                    PREVIOUS_BODY=state.shown.get(paragraph.name, "(no usable body)"),
-                    FAILURE=previous.failure(),
-                )
+            state.prompts[paragraph.name] = prompt_text
             generation = generate(prompt_text)
             error = _body_error(generation)
             if error is None:

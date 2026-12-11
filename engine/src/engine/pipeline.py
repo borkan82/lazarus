@@ -431,6 +431,7 @@ def _finish_record(record: dict[str, Any], result: LoopResult) -> None:
         attempts_used=len(result.attempts),
         passed_on_attempt=final.number if result.passed else None,
         stop_reason=result.stop_reason,
+        stop_detail=result.stop_detail,
         attempts=[_attempt_record(attempt) for attempt in result.attempts],
     )
     if record.get("model") not in (None, "manual"):

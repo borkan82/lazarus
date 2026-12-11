@@ -37,6 +37,13 @@ _COMPOSE_NOISE = re.compile(
 STOP_PASSED = "passed"
 STOP_MAX_ATTEMPTS = "max attempts reached"
 STOP_IDENTICAL = "repair returned identical code"
+STOP_SAME_PROMPT = "repair prompt would repeat"
+
+
+class RepeatedPromptError(Exception):
+    """Raised by a proposer, before it calls the model, when the next attempt is
+    certain to fail the same way: with deterministic settings an identical
+    prompt gets an identical reply. The message says why, for the record."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +149,7 @@ class Attempt:
 class LoopResult:
     attempts: list[Attempt]
     stop_reason: str = STOP_MAX_ATTEMPTS
+    stop_detail: str | None = None  # why, for STOP_SAME_PROMPT
 
     @property
     def passed(self) -> bool:
@@ -174,7 +182,9 @@ def run_until_equivalent(
     ``previous`` is None, else a repair of ``previous``. ``run(code, stdin)``
     runs the code in a sandbox; every case is run for every attempt. Stops early
     when the model answers the same as before (see :func:`_same_answer`): with
-    deterministic settings the next repair prompt would be identical too.
+    deterministic settings the next repair prompt would be identical too. Also
+    stops, without another model call, when the proposer raises
+    :class:`RepeatedPromptError` because the next attempt cannot turn out differently.
     """
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
@@ -183,7 +193,12 @@ def run_until_equivalent(
 
     attempts: list[Attempt] = []
     for number in range(1, max_attempts + 1):
-        proposal = propose(attempts[-1] if attempts else None)
+        try:
+            proposal = propose(attempts[-1] if attempts else None)
+        except RepeatedPromptError as repeated:
+            if not attempts:
+                raise ValueError("the first proposal cannot repeat a prompt") from repeated
+            return LoopResult(attempts, STOP_SAME_PROMPT, str(repeated))
         attempt = Attempt(
             number,
             proposal.prompt_label,

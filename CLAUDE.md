@@ -31,7 +31,7 @@ Decisions (still in force):
 - Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL. Ollama in Docker runs on the GPU (`ollama ps` shows `100% GPU`); it needs a current Docker Desktop and WSL, since with Docker Desktop 4.30 `cuInit` failed and Ollama fell back to the CPU. Don't pull other models without asking.
 - Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
-- The repair loop stops early when a repair returns identical code.
+- The repair loop stops early when a repair returns identical code, and in paragraph mode before a repair whose prompt would repeat (a still-unusable paragraph, or every paragraph asked for, would get the same prompt as last time), since at temperature 0 the reply would repeat too.
 - UI: vanilla JS (`fetch()` + polling), no htmx and no frontend framework.
 - The job worker runs on the host (`make worker`, with `uv`), like `poc.py`, so no container gets the Docker socket. PostgreSQL and Redis publish their ports on `127.0.0.1` only. The internal FastAPI (`engine-api`) runs in a container: rules only, no generated code, no socket.
 - The pipeline lives in `engine/src/engine/pipeline.py`; `poc.py`, `explain.py` and the worker only call it. Every run works in `.work/<key>/` (a sample name or `job-<id>`) with `program.cbl`; all sandboxes mount `.work` read-only.
