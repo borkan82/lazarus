@@ -46,6 +46,7 @@ make up            # start Ollama, PostgreSQL, Redis and the web app
 make pull-model    # qwen2.5-coder:3b by default (OLLAMA_MODEL in .env)
 make app-install   # PHP dependencies (Composer runs in the app container)
 make migrate       # create the database tables
+make import-samples  # the 5 samples as the "Demo samples" project (safe to run again)
 make worker        # in its own terminal: runs the jobs the web app queues
 # web app: http://127.0.0.1:8080
 

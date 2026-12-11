@@ -10,7 +10,7 @@ ENGINE := uv run --project engine
 # PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
 APP := docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer app
 
-.PHONY: up down build pull-model poc poc-all explain explain-all worker app-install migrate test test-engine test-app lint lint-engine lint-app format bench
+.PHONY: up down build pull-model poc poc-all explain explain-all worker app-install migrate import-samples test test-engine test-app lint lint-engine lint-app format bench
 
 up:            ## start Ollama, PostgreSQL, Redis and the web app (http://127.0.0.1:8080)
 	docker compose up -d
@@ -49,6 +49,10 @@ app-install:   ## composer install for the web app
 
 migrate:       ## apply pending SQL migrations (app/migrations)
 	$(APP) php bin/migrate.php
+
+import-samples:  ## load the samples into the "Demo samples" project (safe to run again)
+	docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e APP_PORT=$${APP_PORT:-8080} \
+		-v "$(CURDIR)/samples:/samples:ro" app php bin/import-samples.php /samples
 
 test: test-engine test-app   ## pytest (engine) + phpunit (app)
 

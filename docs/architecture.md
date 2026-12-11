@@ -170,7 +170,8 @@ cobol-modernizer/
 │   ├── composer.json †           # PSR-4 autoload; dev: PHPUnit, PHPStan, php-cs-fixer
 │   ├── Dockerfile †              # PHP 8.3 + Apache + pdo_pgsql + Composer
 │   ├── bin/ †
-│   │   └── migrate.php †         # applies migrations/*.sql in order
+│   │   ├── migrate.php †         # applies migrations/*.sql in order
+│   │   └── import-samples.php †  # samples/ as the "Demo samples" project
 │   ├── migrations/ †             # 001_init.sql †, 002_..., plain SQL
 │   ├── public/ †                 # web root
 │   │   ├── index.php †           # single entry point

@@ -87,6 +87,18 @@ final readonly class ProgramRepository
         return array_values(array_map(self::hydrate(...), $statement->fetchAll()));
     }
 
+    /** The SHA-256 of a program's stored source, found by name; null when the project has no such program. */
+    public function sourceSha256(int $projectId, string $name): ?string
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT source_sha256 FROM program WHERE project_id = :project AND name = :name'
+        );
+        $statement->execute(['project' => $projectId, 'name' => $name]);
+        $sha = $statement->fetchColumn();
+
+        return is_string($sha) ? $sha : null;
+    }
+
     /** @return list<string> the test case names of a program */
     public function caseNames(int $programId): array
     {

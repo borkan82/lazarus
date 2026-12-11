@@ -79,6 +79,7 @@ make bench       # run the benchmark (Phase 4+)
 # Phase 3
 make app-install                 # composer install, in the app container
 make migrate                     # apply pending app/migrations/*.sql
+make import-samples              # load samples/ into the "Demo samples" project; programs already there are left alone
 make worker                      # run queued jobs (on the host); Ctrl+C stops after the current job
 
 # Phase 1–2

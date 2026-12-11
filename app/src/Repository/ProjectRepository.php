@@ -33,6 +33,15 @@ final readonly class ProjectRepository
         return is_array($row) ? self::hydrate($row) : null;
     }
 
+    public function findByName(string $name): ?Project
+    {
+        $statement = $this->db->pdo()->prepare('SELECT id, name, created_at FROM project WHERE name = :name');
+        $statement->execute(['name' => $name]);
+        $row = $statement->fetch();
+
+        return is_array($row) ? self::hydrate($row) : null;
+    }
+
     /** @throws DuplicateName when a project with this name exists */
     public function create(string $name): Project
     {
