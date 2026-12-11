@@ -400,14 +400,14 @@ per second" view.
 - [ ] All samples pass with a local model. **Open:** `qwen2.5-coder:3b` passes 4 of 10
       sample/target pairs in paragraph mode, and often returns the same body after a repair
 
-### Phase 3: Service + UI, in progress
+### Phase 3: Service + UI, finished (the model gap stays open)
 - [x] FastAPI wrapper around the engine (`/health`, `/models`, `/parse`)
 - [x] Custom PHP app: router, request/response, CSRF, PDO repositories, SQL migrations
 - [x] Redis job queue: PHP pushes, Python worker consumes, UI polls the status
 - [x] Upload a program with test inputs, checked by `/parse`; the reference output comes from GnuCOBOL
 - [x] Side-by-side view: COBOL | explanation | Python | PHP
 - [x] Test results per translation, with diffs
-- [ ] `bin/import-samples.php`: the 5 samples as a demo project
+- [x] `bin/import-samples.php` (`make import-samples`): the 5 samples as the "Demo samples" project, with their hand-checked expected output; safe to run again
 
 ### Phase 4: Benchmark
 - [ ] Multi-model runner

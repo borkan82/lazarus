@@ -15,19 +15,19 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 3 — Service + UI, in progress.**
+**Phase 3 — Service + UI, finished.** Phase 4 (benchmark) starts only when I ask for it.
 
 Phase 1 (CLI proof of concept) is closed on the tooling side and Phase 2 (verification + PHP target) is finished: `engine/poc.py` and `engine/explain.py` run the whole pipeline on the 5 samples, for Python and PHP, in paragraph mode. See `docs/architecture.md` for what each phase delivered.
 
 **Known gap, carried forward as an open goal:** in whole-program mode no sample passes with `qwen2.5-coder:3b`, and the model ignores repair feedback at temperature 0. In paragraph mode (rule-generated skeleton, default since Phase 2) 4 of 10 sample/target pairs pass (02-savings Python, 03-invoice Python and PHP, 04-stock PHP, each after one repair). Rule checks on each body catch several typical mistakes before it runs, but the model often returns the same body unchanged even when it is told exactly what is wrong (01-payroll PHP, 02-savings PHP); other failures give wrong output that no rule sees (01-payroll and 04-stock Python). Closing this stays a goal, and later work should not hide it.
 
-In scope now, in this order:
+Phase 3 delivered:
 1. Infrastructure: `postgres`, `redis` and `app` (PHP 8.3 + Apache) in Docker Compose, bound to localhost; the custom PHP skeleton (router, request/response, CSRF, `e()`, `bootstrap.php`); `bin/migrate.php` and the first migration; PHPUnit, PHPStan level 8 and php-cs-fixer in `make test` / `make lint`
 2. Engine: the pipeline moved out of `poc.py` into a reusable module; `worker.py` consumes jobs from Redis and stores results in PostgreSQL; a minimal FastAPI (`/health`, `/models`, a parse check for uploads)
 3. UI: upload a `.cbl` with test inputs, queue explain / translate jobs, poll their status, side-by-side view (COBOL | explanation | Python | PHP) with per-case test results and diffs
-4. `bin/import-samples.php` loads the 5 samples into a demo project
+4. `bin/import-samples.php` (`make import-samples`) loads the 5 samples into the "Demo samples" project, with their hand-checked expected output
 
-Decisions:
+Decisions (still in force):
 - Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL. Ollama in Docker runs on the GPU (`ollama ps` shows `100% GPU`); it needs a current Docker Desktop and WSL, since with Docker Desktop 4.30 `cuInit` failed and Ollama fell back to the CPU. Don't pull other models without asking.
 - Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.

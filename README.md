@@ -21,11 +21,10 @@ sandboxes, and the results are stored in PostgreSQL. See
 
 ## Status
 
-**Phase 2 (verification + PHP target) is finished; Phase 3 (service + UI) is in
-progress.** The web app at http://127.0.0.1:8080 takes a COBOL program with test
+**Phase 3 (service + UI) is finished; Phase 4 (benchmark) is next.** The web app at http://127.0.0.1:8080 takes a COBOL program with test
 inputs, queues explain and translate jobs for the worker (`make worker`) and
 shows COBOL, explanation, Python and PHP side by side with the result of every
-test case. `engine/poc.py` translates one sample
+test case. `make import-samples` loads the 5 samples as a demo project. `engine/poc.py` translates one sample
 program to Python or PHP with a local model. It then runs the original COBOL
 (GnuCOBOL) and the translation in isolated sandboxes on every test case of the
 sample and reports ✅ or a diff, repairing failed translations a few times.
