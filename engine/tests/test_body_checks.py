@@ -252,3 +252,41 @@ def test_the_perform_varying_example_in_the_prompt_passes_the_checks(language: s
     )
     check = skeleton_python.check_body if language == "python" else skeleton_php.check_body
     assert check(example.rstrip("\n"), layout) is None
+
+
+SET_TO_TRUE_EXAMPLE = """\
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. ORDERS.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01  WS-ORDER-REC.
+           05  ORD-CODE       PIC X(3).
+           05  ORD-QTY        PIC 9(3).
+       01  WS-FLAG            PIC X VALUE 'N'.
+           88  NO-MORE-ORDERS VALUE 'Y'.
+       PROCEDURE DIVISION.
+       READ-ORDER.
+           ACCEPT WS-ORDER-REC
+           IF ORD-CODE = 'END'
+               SET NO-MORE-ORDERS TO TRUE
+           END-IF.
+"""
+
+
+@pytest.mark.parametrize("language", ["python", "php"])
+def test_the_set_to_true_example_in_the_prompt_passes_the_checks(language: str) -> None:
+    template = load_prompt(f"translate_paragraph_{language}").template
+    heading = "`def read_order():`" if language == "python" else "`function read_order(): void`"
+    after = template.split(f"Body of {heading}", 1)[1]
+    example = after.split(f"```{language}\n", 1)[1].split("```", 1)[0]
+    assert example.startswith("accept_ws_order_rec()") and "set_no_more_orders()" in example
+    layout = build_layout(
+        SET_TO_TRUE_EXAMPLE,
+        read_program(SET_TO_TRUE_EXAMPLE),
+        read_paragraphs(SET_TO_TRUE_EXAMPLE),
+    )
+    check = skeleton_python.check_body if language == "python" else skeleton_php.check_body
+    assert check(example.rstrip("\n"), layout) is None
+    # The mistakes it is there for are refused.
+    wrong = "set_no_more_orders(True)" if language == "python" else "set_no_more_orders(true);"
+    assert "takes no argument" in (check(wrong, layout) or "")

@@ -1,6 +1,6 @@
 ---
 name: translate_paragraph_php
-version: 3
+version: 4
 ---
 Translate one COBOL paragraph into the body of a PHP 8.3 function.
 
@@ -38,14 +38,15 @@ function. Use only what is listed here:
    same($a, 'TEXT'), never with == or ===: COBOL pads text with spaces, so
    IF IN-CODE = 'END' is `if (same($in_code, 'END'))`. A condition name
    (level 88) is a function call: end_of_input().
+   SET END-OF-INPUT TO TRUE is set_end_of_input(), with no argument.
 5. PERFORM P is just the call p(). Never write the word perform.
    PERFORM P UNTIL C: `while (!c) { p(); }`. An inline PERFORM
    UNTIL ... END-PERFORM is a while loop with the same test. PERFORM VARYING I
    FROM A BY B UNTIL C: set_i($a), then `while (!c) { ... }` with the statements
    and set_i(add($i, $b)) at the end of the loop; never a for loop.
-6. ACCEPT and DISPLAY: use the accept_ functions and display(...). DISPLAY with
-   several items is one display(...) call with one argument per item, in order;
-   a literal is a string.
+6. ACCEPT X is accept_x() on a line of its own: it stores the value itself and
+   returns nothing. DISPLAY with several items is one display(...) call with
+   one argument per item, in order; a literal is a string.
 7. IF / ELSE / END-IF become if / else. EVALUATE TRUE / WHEN condition /
    WHEN OTHER / END-EVALUATE become if / elseif / else. Never write END-IF,
    END-PERFORM, EVALUATE or WHEN.
@@ -110,6 +111,25 @@ while (!same($ws_done, 'Y')) {
     read_next();
 }
 stop_run();
+```
+
+COBOL paragraph:
+
+```cobol
+       READ-ORDER.
+           ACCEPT WS-ORDER-REC
+           IF ORD-CODE = 'END'
+               SET NO-MORE-ORDERS TO TRUE
+           END-IF.
+```
+
+Body of `function read_order(): void` (accept_ and the set_ of a condition take no argument)
+
+```php
+accept_ws_order_rec();
+if (same($ord_code, 'END')) {
+    set_no_more_orders();
+}
 ```
 
 COBOL paragraph:
