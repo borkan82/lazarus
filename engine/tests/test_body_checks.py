@@ -39,7 +39,9 @@ def test_the_hand_written_bodies_pass_every_check(name: str) -> None:
 def test_an_argument_to_a_set_condition_helper() -> None:
     body = 'accept_ws_in_rec()\nif same(in_code, "END"):\n    set_end_of_input("Y")'
     message = python_problems(body, INVOICE) or ""
-    assert message.startswith("line 3 of the body: set_end_of_input() takes no argument")
+    assert message.startswith(
+        'line 3 of the body (`set_end_of_input("Y")`): set_end_of_input() takes no argument'
+    )
     assert "SET END-OF-INPUT TO TRUE is set_end_of_input()" in message
     assert "takes no argument" in (php_problems("set_end_of_input('Y');", INVOICE) or "")
 
@@ -50,7 +52,10 @@ def test_php_arithmetic_operators_on_numbers() -> None:
         " rounded: true);"
     )
     message = php_problems(body, PAYROLL) or ""
-    assert message.startswith("line 1 of the body: + on numbers")
+    assert message.startswith(
+        "line 1 of the body (`set_ws_gross(mul($ws_reg_hours, $in_rate) + mul("
+    )
+    assert "…`): + on numbers" in message  # a long line is cut
     assert "add(mul($a, $b), mul($c, $d))" in message
     for bad in ("set_ws_count($ws_count + 1);", "set_x('1.5' * $a);", "$a = $b / 100;"):
         assert "on numbers" in (php_problems(bad, PAYROLL) or ""), bad
@@ -60,7 +65,8 @@ def test_php_group_read_as_a_variable() -> None:
     body = "accept_ws_in_rec();\nif (same($ws_in_rec, 'END')) {\n    set_ws_eof('Y');\n}"
     message = php_problems(body, SAVINGS) or ""
     assert message == (
-        "line 2 of the body: $ws_in_rec is not a variable: call the group, ws_in_rec()"
+        "line 2 of the body (`if (same($ws_in_rec, 'END')) {`):"
+        " $ws_in_rec is not a variable: call the group, ws_in_rec()"
     )
     assert "call the group, ws_in_rec()" in (php_problems("display($_ws_in_rec);", SAVINGS) or "")
 
@@ -68,7 +74,8 @@ def test_php_group_read_as_a_variable() -> None:
 def test_python_function_used_without_calling_it() -> None:
     message = python_problems("while not end_of_input:\n    read_line()", INVOICE) or ""
     assert message == (
-        "line 1 of the body: end_of_input is a function, not a variable: call it, end_of_input()"
+        "line 1 of the body (`while not end_of_input:`):"
+        " end_of_input is a function, not a variable: call it, end_of_input()"
     )
     group = python_problems('if same(ws_in_rec, "END"):\n    set_ws_eof("Y")', SAVINGS) or ""
     assert "ws_in_rec is a group, not a variable: call it, ws_in_rec()" in group
@@ -135,7 +142,8 @@ FXCONV = sample("05-fxconv")
 def test_php_float_literals() -> None:
     message = php_problems("if (same($in_ccy, 'EUR')) {\n    set_ws_rate(1.0850);\n}", FXCONV)
     assert message == (
-        "line 2 of the body: 1.0850 is a float. Write a decimal constant as a string,"
+        "line 2 of the body (`set_ws_rate(1.0850);`):"
+        " 1.0850 is a float. Write a decimal constant as a string,"
         " '1.0850'; floats are never used for numbers"
     )
     assert "0.015 is a float" in (php_problems("set_ws_fee(mul($ws_usd, 0.015));", FXCONV) or "")
@@ -147,7 +155,8 @@ def test_same_used_on_a_number() -> None:
     body = 'if same(ws_rate, Decimal("0")):\n    set_ws_rejected(ws_rejected + 1)'
     message = python_problems(body, FXCONV) or ""
     assert message == (
-        "line 1 of the body: same() compares text, but ws_rate is a number:"
+        'line 1 of the body (`if same(ws_rate, Decimal("0")):`):'
+        " same() compares text, but ws_rate is a number:"
         " compare numbers with == < > <= >=, e.g. if ws_rate == 0:"
     )
     assert "but 0 is a number" in (python_problems("if same(in_ccy, 0):\n    x()", FXCONV) or "")
@@ -159,3 +168,26 @@ def test_same_used_on_a_number() -> None:
         is None
     )
     assert php_problems("if (same($out_usd, '')) {\n    stop_run();\n}", FXCONV) is None
+
+
+def test_an_error_quotes_the_line_as_written_once_per_line() -> None:
+    # Job 7 (02-savings, PHP): told only "call the group, ws_in_rec()", the model
+    # changed line 1; the quoted line shows which one is meant.
+    body = (
+        "set_ws_in_rec(ws_in_rec());\n"
+        "if (same($ws_in_rec, 'END') || same($ws_in_rec, 'STOP')) {\n"
+        "    set_ws_eof('Y');\n"
+        "}"
+    )
+    message = php_problems(body, SAVINGS) or ""
+    assert message == (
+        "line 2 of the body (`if (same($ws_in_rec, 'END') || same($ws_in_rec, 'STOP')) {`):"
+        " $ws_in_rec is not a variable: call the group, ws_in_rec()"
+    ), "string literals are quoted as written, and the line only once"
+
+
+def test_two_problems_on_one_line_share_one_quote() -> None:
+    message = php_problems("set_ws_year($ws_in_rec + 1);", SAVINGS) or ""
+    assert message.startswith("line 1 of the body (`set_ws_year($ws_in_rec + 1);`): ")
+    assert message.count("line 1 of the body") == 1
+    assert "+ on numbers" in message and "call the group, ws_in_rec()" in message

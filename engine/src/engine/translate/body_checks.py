@@ -145,15 +145,32 @@ def _same_on_numbers(code: str, names: _Names, prefix: str, how: str) -> list[tu
     return found
 
 
-def _report(found: list[tuple[int, str]]) -> str | None:
+MAX_QUOTED_LINE = 80
+
+
+def _report(found: list[tuple[int, str]], body: str) -> str | None:
+    """One message per body line, quoting the line so the model fixes that one.
+
+    ``found`` holds (line number, problem); the line text comes from ``body``
+    as the model wrote it, not from the copy with literals blanked.
+    """
     if not found:
         return None
-    seen: list[str] = []
+    lines = body.splitlines()
+    problems: dict[int, list[str]] = {}
     for number, text in sorted(found):
-        message = f"line {number} of the body: {text}"
-        if message not in seen:
-            seen.append(message)
-    return "; ".join(seen)
+        if text not in problems.setdefault(number, []):
+            problems[number].append(text)
+    messages = []
+    for number, texts in problems.items():
+        quoted = lines[number - 1].strip() if number <= len(lines) else ""
+        if len(quoted) > MAX_QUOTED_LINE:
+            quoted = quoted[: MAX_QUOTED_LINE - 1].rstrip() + "…"
+        where = f"line {number} of the body"
+        if quoted:
+            where += f" (`{quoted}`)"
+        messages.append(f"{where}: {'; '.join(texts)}")
+    return "; ".join(messages)
 
 
 def python_problems(body: str, layout: Layout) -> str | None:
@@ -183,7 +200,7 @@ def python_problems(body: str, layout: Layout) -> str | None:
                     f" set_{name}(...), which stores the value the way COBOL does",
                 )
             )
-    return _report(found)
+    return _report(found, body)
 
 
 # A binary arithmetic operator: after an operand (name, closing bracket or quote).
@@ -249,4 +266,4 @@ def php_problems(body: str, layout: Layout) -> str | None:
                     f" set_{name}(...), which stores the value the way COBOL does",
                 )
             )
-    return _report(found)
+    return _report(found, body)
