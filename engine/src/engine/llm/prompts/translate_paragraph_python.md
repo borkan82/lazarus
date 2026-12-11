@@ -1,6 +1,6 @@
 ---
 name: translate_paragraph_python
-version: 2
+version: 3
 ---
 Translate one COBOL paragraph into the body of a Python function.
 
@@ -102,6 +102,31 @@ while not same(ws_done, "Y"):
         set_ws_count_b(ws_count_b + 1)
     read_next()
 stop_run()
+```
+
+COBOL paragraph:
+
+```cobol
+       PRINT-TABLE.
+           PERFORM VARYING WS-I FROM 1 BY 1
+                   UNTIL WS-I > IN-COUNT
+               COMPUTE WS-SQUARE = WS-I * WS-I
+               MOVE WS-I TO OUT-I
+               MOVE WS-SQUARE TO OUT-SQUARE
+               DISPLAY WS-ROW
+           END-PERFORM.
+```
+
+Body of `def print_table():` (a while loop, never `for ws_i in range(...)`)
+
+```python
+set_ws_i(1)
+while not (ws_i > in_count):
+    set_ws_square(ws_i * ws_i)
+    set_out_i(ws_i)
+    set_out_square(ws_square)
+    display(ws_row())
+    set_ws_i(ws_i + 1)
 ```
 
 ## Your paragraph

@@ -1,6 +1,6 @@
 ---
 name: translate_paragraph_php
-version: 2
+version: 3
 ---
 Translate one COBOL paragraph into the body of a PHP 8.3 function.
 
@@ -110,6 +110,32 @@ while (!same($ws_done, 'Y')) {
     read_next();
 }
 stop_run();
+```
+
+COBOL paragraph:
+
+```cobol
+       PRINT-TABLE.
+           PERFORM VARYING WS-I FROM 1 BY 1
+                   UNTIL WS-I > IN-COUNT
+               COMPUTE WS-SQUARE = WS-I * WS-I
+               MOVE WS-I TO OUT-I
+               MOVE WS-SQUARE TO OUT-SQUARE
+               DISPLAY WS-ROW
+           END-PERFORM.
+```
+
+Body of `function print_table(): void` (a while loop, never `for ($ws_i = 1; ...)`)
+
+```php
+set_ws_i(1);
+while (!(cmp($ws_i, $in_count) > 0)) {
+    set_ws_square(mul($ws_i, $ws_i));
+    set_out_i($ws_i);
+    set_out_square($ws_square);
+    display(ws_row());
+    set_ws_i(add($ws_i, 1));
+}
 ```
 
 ## Your paragraph

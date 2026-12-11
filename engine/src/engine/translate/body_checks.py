@@ -200,6 +200,28 @@ def python_problems(body: str, layout: Layout) -> str | None:
                     f" set_{name}(...), which stores the value the way COBOL does",
                 )
             )
+        for m in re.finditer(rf"(?<![\w.]){re.escape(name)}\s*:=", code):
+            found.append(
+                (
+                    _line(code, m.start()),
+                    f"never assign to {name} with :=; change it only with"
+                    f" set_{name}(...), which stores the value the way COBOL does",
+                )
+            )
+    # A for loop (or comprehension) sets its variable without the setter, so the
+    # value is not stored the way COBOL does (PIC digits, wrap-around).
+    for m in re.finditer(r"(?<![\w.])for[ \t]+(?P<targets>[\w \t,()\[\]]+?)[ \t]+in\b", code):
+        for target in re.split(r"[\s,()\[\]]+", m.group("targets")):
+            if target in names.variables:
+                found.append(
+                    (
+                        _line(code, m.start()),
+                        f"never use {target} as a for loop variable: a for loop sets it"
+                        f" without set_{target}(...). PERFORM VARYING is set_{target}(start),"
+                        f" then a while loop with the same test that ends with"
+                        f" set_{target}(...)",
+                    )
+                )
     return _report(found, body)
 
 

@@ -7,6 +7,7 @@ import pytest
 
 from engine.cobol.data_division import read_program
 from engine.cobol.procedure import read_paragraphs
+from engine.llm.prompts import load_prompt
 from engine.translate import skeleton_php, skeleton_python
 from engine.translate.body_checks import blank_literals, php_problems, python_problems
 from engine.translate.skeleton import Layout, build_layout
@@ -191,3 +192,63 @@ def test_two_problems_on_one_line_share_one_quote() -> None:
     assert message.startswith("line 1 of the body (`set_ws_year($ws_in_rec + 1);`): ")
     assert message.count("line 1 of the body") == 1
     assert "+ on numbers" in message and "call the group, ws_in_rec()" in message
+
+
+def test_python_for_loop_over_a_data_item() -> None:
+    # Job 6 (02-savings, Python) passed with this loop: it sets ws_year without
+    # set_ws_year(), so the value does not wrap at PIC 99 as COBOL's does.
+    body = "for ws_year in range(1, in_years + 1):\n    set_out_year(ws_year)"
+    message = python_problems(body, SAVINGS) or ""
+    assert message.startswith(
+        "line 1 of the body (`for ws_year in range(1, in_years + 1):`):"
+        " never use ws_year as a for loop variable"
+    )
+    assert "set_ws_year(start), then a while loop" in message
+    comprehension = "display(*[ws_year for ws_year in range(3)])"
+    assert "never use ws_year as a for loop" in (python_problems(comprehension, SAVINGS) or "")
+    pair = "for (i, ws_year) in enumerate(x):\n    pass"
+    assert "never use ws_year as a for loop" in (python_problems(pair, SAVINGS) or "")
+    assert "never assign to ws_year with :=" in (
+        python_problems("if (ws_year := 1):\n    pass", SAVINGS) or ""
+    )
+
+
+def test_python_for_loop_over_a_local_name_is_allowed() -> None:
+    assert python_problems("for i in range(3):\n    set_ws_year(ws_year + 1)", SAVINGS) is None
+    assert python_problems('display("for ws_year in x")', SAVINGS) is None  # in a string
+
+
+VARYING_EXAMPLE = """\
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SQUARES.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01  IN-COUNT           PIC 99.
+       01  WS-I               PIC 99.
+       01  WS-SQUARE          PIC 9(4).
+       01  WS-ROW.
+           05  OUT-I          PIC Z9.
+           05  OUT-SQUARE     PIC ZZZ9.
+       PROCEDURE DIVISION.
+       PRINT-TABLE.
+           PERFORM VARYING WS-I FROM 1 BY 1
+                   UNTIL WS-I > IN-COUNT
+               COMPUTE WS-SQUARE = WS-I * WS-I
+               MOVE WS-I TO OUT-I
+               MOVE WS-SQUARE TO OUT-SQUARE
+               DISPLAY WS-ROW
+           END-PERFORM.
+"""
+
+
+@pytest.mark.parametrize("language", ["python", "php"])
+def test_the_perform_varying_example_in_the_prompt_passes_the_checks(language: str) -> None:
+    template = load_prompt(f"translate_paragraph_{language}").template
+    assert "PERFORM VARYING WS-I FROM 1 BY 1" in template
+    example = template.split(f"```{language}\n")[-1].split("```", 1)[0]
+    assert example.startswith("set_ws_i(1)")
+    layout = build_layout(
+        VARYING_EXAMPLE, read_program(VARYING_EXAMPLE), read_paragraphs(VARYING_EXAMPLE)
+    )
+    check = skeleton_python.check_body if language == "python" else skeleton_php.check_body
+    assert check(example.rstrip("\n"), layout) is None

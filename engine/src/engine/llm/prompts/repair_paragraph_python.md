@@ -1,6 +1,6 @@
 ---
 name: repair_paragraph_python
-version: 1
+version: 2
 ---
 {{TASK}}
 
@@ -12,8 +12,10 @@ version: 1
 
 ## What went wrong
 
-The whole program, with your answer as the body of `def {{FUNCTION}}():`, was
-run on the same standard input as the COBOL program and is not equivalent:
+Your answer was checked as the body of `def {{FUNCTION}}():`. If it says your reply
+could not be used, rules refused your body before anything ran: fix exactly
+the line it quotes. Otherwise the whole program was run on the same standard
+input as the COBOL program and is not equivalent.
 
 {{FAILURE}}
 

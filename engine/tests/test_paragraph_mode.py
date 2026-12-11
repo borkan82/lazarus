@@ -107,7 +107,7 @@ def test_a_crash_repairs_only_the_paragraph_it_points_to() -> None:
     assert model.asked == [*NAMES, "CALC-PAY"]
     repair = result.final
     assert [part.paragraph for part in repair.parts] == ["CALC-PAY"]
-    assert repair.prompt_label == "repair_paragraph_python@v1"
+    assert repair.prompt_label == "repair_paragraph_python@v2"
     assert "broken()" in model.last_prompt  # the previous body is shown
     assert "NameError: broken" in model.last_prompt  # and the error
 
