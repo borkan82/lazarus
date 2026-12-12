@@ -380,8 +380,13 @@ the HTML form (`POST /projects/{id}/programs`, multipart).
 | GET | `/api/programs/{id}/jobs` | The latest 20 jobs, newest first (the page polls this) |
 | GET | `/api/jobs/{id}` | One job: `queued`, `running`, `done` or `failed` with `error` |
 | GET | `/api/translations/{id}` | Code, status, attempts, stop reason and the test runs of the last attempt |
-| POST | `/api/benchmarks` | Phase 4 |
-| GET | `/api/benchmarks/{id}` | Phase 4 |
+| GET | `/api/benchmarks` | Every loaded benchmark, newest first |
+| GET | `/api/benchmarks/{id}` | The benchmark with its summary per model and mode (score, passes per run, stability) and per sample and target (runs passed); the benchmark page draws its chart from this |
+
+No `POST /api/benchmarks`: a benchmark takes hours on the one GPU and runs on
+the host (`make bench`), then `make bench-import` loads it. The pages are
+`/benchmarks` (the list) and `/benchmarks/{id}` (score table, score chart,
+heatmap of runs passed per sample and target).
 
 ---
 
@@ -435,7 +440,7 @@ per second" view.
 
 ### Phase 4: Benchmark
 - [x] Multi-model runner (`make bench`): models × modes × samples × targets × runs, resumable, results in `.work/bench-<id>/`
-- [ ] Score table and charts in the UI
+- [x] Score table and charts in the UI (`/benchmarks`): table, score bars per model and mode, heatmap of runs passed per sample and target, from PostgreSQL
 - [ ] Published benchmark results in the README
 
 ### Phase 5: Polish

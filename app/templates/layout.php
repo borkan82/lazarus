@@ -23,6 +23,7 @@ declare(strict_types=1);
 <body>
 <header class="top">
     <a class="brand" href="/">COBOL modernizer</a>
+    <nav class="nav"><a href="/">Projects</a> <a href="/benchmarks">Benchmarks</a></nav>
 </header>
 <main<?= ($wide ?? false) ? ' class="wide"' : '' ?>>
 <?= $content ?>

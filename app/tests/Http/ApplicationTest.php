@@ -10,6 +10,7 @@ use App\Http\Csrf;
 use App\Http\Kernel;
 use App\Http\Request;
 use App\Http\Response;
+use App\Tests\Benchmarks;
 use App\Tests\DatabaseTestCase;
 use App\Tests\FakeEngine;
 use App\Tests\FakeQueue;
@@ -167,6 +168,39 @@ final class ApplicationTest extends DatabaseTestCase
     private function get(string $path): Response
     {
         return $this->kernel->handle(new Request('GET', $path));
+    }
+
+    public function testBenchmarkPagesAndApi(): void
+    {
+        self::assertStringContainsString('No benchmark loaded yet.', $this->get('/benchmarks')->body);
+        self::assertSame(404, $this->get('/benchmarks/1')->status);
+        self::assertSame(['error' => 'No such benchmark'], $this->json($this->get('/api/benchmarks/1')));
+
+        $id = Benchmarks::insert($this->pdo, '20261212-first', [
+            ['qwen<3b>', 'expressions', '01-payroll', 'python', 1, true, '100.00'],
+            ['qwen<3b>', 'expressions', '01-payroll', 'php', 1, false, '15.00'],
+        ], expected: 4);
+
+        $list = $this->get('/benchmarks')->body;
+        self::assertStringContainsString("<a href=\"/benchmarks/{$id}\">20261212-first</a>", $list);
+        self::assertStringContainsString('qwen&lt;3b&gt;', $list, 'model names are escaped');
+        self::assertStringContainsString('unfinished', $list);
+
+        $page = $this->get("/benchmarks/{$id}")->body;
+        self::assertStringContainsString('<h1>Benchmark 20261212-first</h1>', $page);
+        self::assertStringContainsString('<script src="/assets/js/benchmark.js" defer>', $page);
+        self::assertStringContainsString('<strong>57.5</strong>', $page);
+        self::assertStringContainsString('2 of 4 translations ran', $page);
+        self::assertStringContainsString('class="cell level-3"', $page);
+        self::assertStringContainsString('class="cell level-0"', $page);
+        self::assertStringNotContainsString('<3b>', $page);
+
+        $all = $this->json($this->get('/api/benchmarks'));
+        self::assertSame('20261212-first', $all[0]['key'] ?? null);
+        $report = $this->json($this->get("/api/benchmarks/{$id}"));
+        self::assertSame('unfinished', $report['run']['status'] ?? null);
+        self::assertSame('57.5', $report['groups'][0]['mean_score'] ?? null);
+        self::assertCount(2, $report['pairs'] ?? []);
     }
 
     /** @param array<string, string> $fields */

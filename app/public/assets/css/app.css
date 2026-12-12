@@ -224,3 +224,204 @@ h2 {
     grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
     gap: 1rem;
 }
+
+/* Navigation */
+
+.top {
+    display: flex;
+    gap: 1.5rem;
+    align-items: baseline;
+}
+
+.nav a {
+    margin-right: 1rem;
+}
+
+.badge-warn {
+    color: #8a5a00;
+    border-color: #8a5a00;
+}
+
+.facts {
+    margin: 0.25rem 0 0.75rem;
+    padding-left: 1.25rem;
+}
+
+.notice {
+    margin: 0.5rem 0;
+}
+
+.scroll {
+    overflow-x: auto;
+}
+
+/* Benchmark charts. Roles from the validated data-viz palette (light only, like
+   the rest of the app): series 1 and 2 are categorical slots 1 and 2; the
+   heatmap uses one blue ramp, light to dark. Text never takes a series colour. */
+
+#benchmark {
+    --surface-1: #ffffff;
+    --ink-1: #191919;
+    --ink-2: #666666;
+    --grid: #e7e7e7;
+    --baseline: #c2c2c2;
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --seq-0: #84b9f3; /* ordinal ramp, steps 250-700: validated, light end 2.06:1 */
+    --seq-1: #338ced;
+    --seq-2: #1b64be;
+    --seq-3: #0e3d7e;
+}
+
+.chart {
+    margin: 0.75rem 0 1rem;
+    background: var(--surface-1);
+}
+
+.chart svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.axis-grid {
+    stroke: var(--grid);
+    stroke-width: 1;
+}
+
+.axis-base {
+    stroke: var(--baseline);
+    stroke-width: 1;
+}
+
+.axis-tick {
+    font-size: 11px;
+    fill: var(--ink-2);
+}
+
+.axis-label {
+    font-size: 13px;
+    fill: var(--ink-1);
+}
+
+.bar-value {
+    font-size: 12px;
+    fill: var(--ink-1);
+}
+
+.muted-ink {
+    fill: var(--ink-2);
+}
+
+.hit {
+    fill: transparent;
+    cursor: default;
+}
+
+.hit:focus {
+    outline: none;
+    fill: rgba(11, 11, 11, 0.05);
+}
+
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin: 0.5rem 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.875rem;
+    color: var(--ink-2, var(--muted));
+}
+
+.legend li {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+}
+
+.swatch {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 3px;
+}
+
+.heatmap {
+    border-collapse: separate;
+    border-spacing: 2px; /* surface gap between cells */
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.heatmap th {
+    padding: 0.25rem 0.5rem;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.heatmap thead th {
+    text-align: center;
+    color: var(--ink-2);
+}
+
+.heatmap th.target {
+    font-weight: 400;
+}
+
+.heatmap th.mode {
+    font-weight: 400;
+    color: var(--ink-2);
+}
+
+.heatmap .cell {
+    min-width: 2.75rem;
+    padding: 0.3rem 0.4rem;
+    text-align: center;
+    border-radius: 4px;
+}
+
+.level-0 {
+    background: var(--seq-0);
+    color: var(--ink-1);
+}
+
+.level-1 {
+    background: var(--seq-1);
+    color: var(--ink-1);
+}
+
+.level-2 {
+    background: var(--seq-2);
+    color: #ffffff;
+}
+
+.level-3 {
+    background: var(--seq-3);
+    color: #ffffff;
+}
+
+.heatmap .empty {
+    color: var(--ink-2);
+    background: transparent;
+    border: 1px dashed var(--baseline);
+}
+
+.tooltip {
+    position: fixed;
+    z-index: 10;
+    max-width: 22rem;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    white-space: pre-line;
+    color: var(--ink-1);
+    background: var(--surface-1);
+    border: 1px solid rgba(11, 11, 11, 0.1);
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(11, 11, 11, 0.12);
+    pointer-events: none;
+}

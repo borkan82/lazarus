@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use App\Controller\Api\JobController;
+use App\Controller\BenchmarkController;
 use App\Controller\HealthController;
 use App\Controller\HomeController;
 use App\Controller\ProgramController;
@@ -13,6 +14,7 @@ use App\Http\Csrf;
 use App\Http\Kernel;
 use App\Http\Router;
 use App\Http\Session;
+use App\Repository\BenchmarkRepository;
 use App\Repository\JobRepository;
 use App\Repository\ProgramRepository;
 use App\Repository\ProjectRepository;
@@ -63,6 +65,7 @@ final class Application
             $jobs,
         );
         $api = new JobController($programRepository, $jobRepository, $resultRepository, $jobs);
+        $benchmarks = new BenchmarkController($view, new BenchmarkRepository($db));
         $health = new HealthController($db);
 
         $router = new Router();
@@ -72,12 +75,16 @@ final class Application
         $router->post('/projects/{id}/programs', $project->upload(...));
         $router->get('/programs/{id}', $program->show(...));
         $router->post('/programs/{id}/jobs', $program->queueJob(...));
+        $router->get('/benchmarks', $benchmarks->index(...));
+        $router->get('/benchmarks/{id}', $benchmarks->show(...));
 
         $router->get('/api/programs/{id}', $api->program(...));
         $router->get('/api/programs/{id}/jobs', $api->forProgram(...));
         $router->post('/api/programs/{id}/jobs', $api->create(...));
         $router->get('/api/jobs/{id}', $api->show(...));
         $router->get('/api/translations/{id}', $api->translation(...));
+        $router->get('/api/benchmarks', $benchmarks->apiIndex(...));
+        $router->get('/api/benchmarks/{id}', $benchmarks->apiShow(...));
 
         $router->get('/health', $health->show(...));
 
