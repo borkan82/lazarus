@@ -15,7 +15,7 @@ ENGINE := uv run --project engine
 # PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
 APP := docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer app
 
-.PHONY: up down build pull-model poc poc-all explain explain-all worker app-install migrate import-samples test test-engine test-app lint lint-engine lint-app format bench bench-summary
+.PHONY: up down build pull-model poc poc-all explain explain-all worker app-install migrate import-samples test test-engine test-app lint lint-engine lint-app format bench bench-summary bench-import
 
 up:            ## start Ollama, PostgreSQL, Redis and the web app (http://127.0.0.1:8080)
 	docker compose up -d
@@ -85,3 +85,6 @@ bench:         ## benchmark models: make bench [BENCH_MODELS=a,b] [BENCH_MODES=p
 
 bench-summary: ## write summary.md of a stopped benchmark: make bench-summary BENCH_ID=...
 	$(ENGINE) python engine/bench.py --summary --id $(BENCH_ID)
+
+bench-import:  ## load a benchmark into PostgreSQL (again): make bench-import BENCH_ID=...
+	$(ENGINE) python engine/bench.py --import --id $(BENCH_ID)

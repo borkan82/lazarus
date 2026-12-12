@@ -69,3 +69,9 @@ commit.
 
 Each translation keeps its files (attempts, model replies,
 `translation.json`) in `.work/b<id>-<model>-<sample>-<mode>-r<run>/`.
+
+`make bench` loads the results into PostgreSQL at the end (`benchmark_run`,
+`benchmark_score`, see `app/migrations/002_benchmark.sql`); when the database
+is down it only warns. `make bench-import BENCH_ID=...` loads a benchmark
+again (after a resume, say) and replaces its scores. `make bench-summary
+BENCH_ID=...` writes `summary.md` of a stopped benchmark.

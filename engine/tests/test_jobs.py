@@ -9,44 +9,24 @@ or Redis is not running.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import secrets
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 import redis
-from psycopg import sql
 
 from engine.jobs.queue import JobQueue
-from engine.jobs.store import Store, conninfo
+from engine.jobs.store import Store
 from engine.jobs.worker import JobRunner
 from engine.llm.ollama_client import Generation
 from engine.pipeline import SAMPLES_DIR, Settings, analyse, sample_inputs
 from engine.verify.sandbox import RunResult, Sandbox
 
-MIGRATIONS = Path(__file__).resolve().parents[2] / "app" / "migrations"
 PAYROLL = SAMPLES_DIR / "01-payroll"
-
-
-@pytest.fixture
-def conn() -> Iterator[psycopg.Connection[Any]]:
-    try:
-        connection = psycopg.connect(conninfo(), autocommit=True, connect_timeout=3)
-    except psycopg.OperationalError as exc:
-        pytest.skip(f"PostgreSQL is not reachable (make up): {exc}")
-    schema = sql.Identifier(f"test_{secrets.token_hex(6)}")
-    connection.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
-    connection.execute(sql.SQL("SET search_path TO {}").format(schema))
-    for migration in sorted(MIGRATIONS.glob("*.sql")):
-        connection.execute(migration.read_text())
-    try:
-        yield connection
-    finally:
-        connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
-        connection.close()
 
 
 class FakeSandbox(Sandbox):
@@ -279,3 +259,17 @@ def test_the_queue_is_first_in_first_out_and_recovers_working_jobs() -> None:
     finally:
         client.delete(queue.waiting, queue.working)
         client.close()
+
+
+def test_an_expression_mode_translation_is_stored(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    """Expression mode, the default, must fit the translation table's mode check."""
+    program = add_program(conn, (PAYROLL / "program.cbl").read_text())
+    job = add_job(conn, program, "translate", "python")
+    work, _, _ = runner(conn, tmp_path, "# GOOD")
+    work = dataclasses.replace(work, settings=Settings(mode="expressions", max_attempts=1))
+
+    assert work.run(job) == "done"
+    row = conn.execute("SELECT mode FROM translation WHERE job_id = %s", (job,)).fetchone()
+    assert row == ("expressions",)

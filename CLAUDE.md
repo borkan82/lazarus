@@ -46,7 +46,7 @@ Decisions (still in force):
 - Paragraph mode (`MODE=paragraphs`, the default until 2026-12-12): rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 - Expression mode (`MODE=expressions`, `translate/planner.py`) is the default since 2026-12-12, because it passes 9 of 10 against 5 of 10 and its rule-written part is proven on every case: rules write each paragraph whole (statements, blocks, loops, simple conditions), and the model answers one question per COMPUTE expression or non-simple condition, checked by rules (`translate/expression_checks.py`) before it goes in. A paragraph the planner cannot write falls back to paragraph mode. The Phase 4 benchmark should still run paragraph (and program) mode explicitly to measure COBOL translation by the model; in expression mode it would measure little more than expressions. Each translation records its mode.
 
-Phase 4 so far: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results stay in `.work/bench-<id>/` (`results.jsonl`, `summary.md`). Not built yet: benchmark tables in PostgreSQL, the score table and charts in the UI, results in the README.
+Phase 4 so far: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). Not built yet: the score table and charts in the UI, results in the README.
 
 Update this section when a phase is finished.
 
@@ -77,6 +77,8 @@ make down
 make test        # pytest (engine) + phpunit (app, in the app container)
 make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app, in the app container)
 make bench       # benchmark BENCH_MODELS x BENCH_MODES x samples x targets, BENCH_RUNS runs; BENCH_ID=... resumes
+make bench-summary BENCH_ID=...  # summary.md of a stopped benchmark
+make bench-import BENCH_ID=...   # load a benchmark into PostgreSQL (again)
 
 # Phase 3
 make app-install                 # composer install, in the app container

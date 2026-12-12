@@ -4,6 +4,7 @@
                            [--runs 3] [--samples 01-payroll,...] [--targets python,php]
                            [--id ID]
     python engine/bench.py --summary --id ID     (summary.md of a stopped benchmark)
+    python engine/bench.py --import --id ID      (load into PostgreSQL; a run does it at its end)
 
 For every model, run and sample: one explanation (scored by the rule checks),
 then one translation per mode and target, each proven by the equivalence tests
@@ -25,8 +26,11 @@ import io
 import os
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 
+import psycopg
+
+from engine.benchmark.db import import_benchmark
 from engine.benchmark.runner import (
     CONFIG_FILE,
     SUMMARY_FILE,
@@ -41,6 +45,7 @@ from engine.benchmark.runner import (
 )
 from engine.benchmark.scoring import CellResult, score
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
+from engine.jobs.store import conninfo
 from engine.llm.ollama_client import (
     DEFAULT_MAX_OUTPUT_TOKENS,
     DEFAULT_URL,
@@ -111,6 +116,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="only write summary.md of benchmark --id from its saved results (no model calls)",
     )
     parser.add_argument(
+        "--import",
+        dest="load",
+        action="store_true",
+        help="only load benchmark --id into PostgreSQL from its saved results (no model calls)",
+    )
+    parser.add_argument(
         "--unload-models",
         type=_split,
         default=(),
@@ -137,7 +148,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=int(os.environ.get("MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)),
     )
     args = parser.parse_args(argv)
-    if args.summary:
+    if args.summary or args.load:
         return args
     if not args.models:
         parser.error("give --models (or set BENCH_MODELS)")
@@ -156,6 +167,15 @@ def run(args: argparse.Namespace) -> int:
         path = write_summary(out)
         print(path.read_text(encoding="utf-8"))
         print(path)
+        return EXIT_DONE
+    if args.load:
+        out = WORK_DIR / f"bench-{bench_id}"
+        with psycopg.connect(conninfo(), connect_timeout=5) as conn:
+            imported = import_benchmark(conn, out)
+        print(
+            f"benchmark {bench_id}: {imported.scores} scores loaded into PostgreSQL"
+            f" (benchmark_run {imported.run_id}, {imported.status})"
+        )
         return EXIT_DONE
     names = args.samples or tuple(
         sorted(p.name for p in SAMPLES_DIR.iterdir() if (p / "program.cbl").is_file())
@@ -202,6 +222,7 @@ def run(args: argparse.Namespace) -> int:
             progress=Progress(on_cell=_print_cell, on_explanation=_print_explanation),
             extra_config={
                 "git_commit": _git_commit(),
+                "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "model_sizes": {m: sizes.get(m) for m in config.models},
             },
         )
@@ -209,7 +230,22 @@ def run(args: argparse.Namespace) -> int:
     print()
     print(summary.read_text(encoding="utf-8"))
     print(f"{len(cells)} translations; {summary}")
+    _load_quietly(bench_id)
     return EXIT_DONE
+
+
+def _load_quietly(bench_id: str) -> None:
+    """Load the results into PostgreSQL; a database that is down only gets a warning."""
+    try:
+        with psycopg.connect(conninfo(), connect_timeout=5) as conn:
+            imported = import_benchmark(conn, WORK_DIR / f"bench-{bench_id}")
+    except psycopg.Error as exc:
+        first = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        print(
+            f"! not loaded into PostgreSQL ({first}); later: make bench-import BENCH_ID={bench_id}"
+        )
+        return
+    print(f"loaded into PostgreSQL: benchmark_run {imported.run_id}, {imported.scores} scores")
 
 
 def _print_explanation(model: str, sample: str, run: int, ok: bool) -> None:

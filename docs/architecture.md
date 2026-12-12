@@ -328,14 +328,30 @@ test_run       (id, translation_id, test_case_id, passed, reference bytea,
                 actual_output bytea, stderr, diff, duration_ms)
 ```
 
-Program input and output are stored as bytes. Later (Phase 4, and copybooks in Phase 5):
+Program input and output are stored as bytes.
+
+Benchmark (Phase 4, `002_benchmark.sql`), loaded from `.work/bench-<key>/` by
+`make bench-import` (and at the end of `make bench`); loading again replaces
+the scores of that benchmark:
+
+```
+benchmark_run  (id, bench_key unique, started_at, models jsonb, modes jsonb,
+                targets jsonb, sample_set jsonb, runs, status[finished|unfinished],
+                translations_expected, config jsonb, imported_at)
+benchmark_score(id, benchmark_run_id, model, mode, sample, target, run,
+                passed, tests_total, tests_ran, tests_passed, repair_attempts,
+                max_attempts, explanation_ok, score, score_runs, score_tests,
+                score_repairs, score_explanation, prompt_tokens, output_tokens,
+                llm_ms, duration_ms, error, prompts jsonb)
+```
+
+A score names its sample (the folder under `samples/`), not a `program` row:
+the benchmark reads the samples from disk, not from the app's projects.
+
+Later (Phase 5):
 
 ```
 copybook       (id, project_id, name, source)
-benchmark_run  (id, started_at, models jsonb, sample_set, status)
-benchmark_score(id, benchmark_run_id, model, program_id, target,
-                compiles bool, tests_passed int, tests_total int,
-                repair_attempts int, tokens int, duration_ms)
 ```
 
 Schema changes only through plain SQL migrations in `app/migrations/`.

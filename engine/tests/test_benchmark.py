@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 
+from engine.benchmark.db import import_benchmark
 from engine.benchmark.runner import (
     CONFIG_FILE,
     RESULTS_FILE,
@@ -313,3 +316,105 @@ def test_an_unfinished_run_is_shown_as_such_and_left_out_of_stability() -> None:
     assert (group.passes_per_run, group.done_per_run) == ((1, 0), (2, 1))
     assert group.stable
     assert "| 1/2 / 0/1 (unfinished) | yes |" in render_markdown(cells, title="T")
+
+
+# --- PostgreSQL (app/migrations/002_benchmark.sql) ------------------------------
+
+
+def test_a_benchmark_is_loaded_and_loading_again_replaces_it(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    run_benchmark(
+        config(),
+        bench_id="db1",
+        sandbox=FakeSandbox(tmp_path),
+        calls_for=FakeModels(),
+        work_root=tmp_path,
+        extra_config={"started_at": "2026-12-12T10:00:00+00:00"},
+    )
+    out = tmp_path / "bench-db1"
+    first = import_benchmark(conn, out)
+    assert (first.scores, first.status) == (4, "finished")
+
+    run = conn.execute(
+        "SELECT bench_key, models, modes, targets, sample_set, runs, status,"
+        " translations_expected, started_at IS NOT NULL FROM benchmark_run"
+    ).fetchone()
+    assert run == (
+        "db1",
+        ["good", "fixer"],
+        ["program"],
+        ["python"],
+        ["01-payroll"],
+        2,
+        "finished",
+        4,
+        True,
+    )
+    rows = conn.execute(
+        "SELECT model, run, passed, tests_total, tests_ran, tests_passed, repair_attempts,"
+        " score, score_repairs, explanation_ok, duration_ms >= 0, prompts->>'prompt_name'"
+        " FROM benchmark_score ORDER BY model DESC, run"
+    ).fetchall()
+    assert [row[:10] for row in rows] == [
+        ("good", 1, True, 3, 3, 3, 1, Decimal("85.00"), Decimal("1.000"), False),
+        ("good", 2, True, 3, 3, 3, 1, Decimal("85.00"), Decimal("1.000"), False),
+        ("fixer", 1, True, 3, 3, 3, 2, Decimal("77.50"), Decimal("0.500"), False),
+        ("fixer", 2, True, 3, 3, 3, 2, Decimal("77.50"), Decimal("0.500"), False),
+    ]
+    assert all(row[10] and row[11] == "translate_python" for row in rows)
+
+    again = import_benchmark(conn, out)
+    assert again.run_id == first.run_id
+    count = conn.execute("SELECT count(*) FROM benchmark_score").fetchone()
+    assert count == (4,)
+
+
+def test_a_stopped_benchmark_is_loaded_as_unfinished(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    run_benchmark(
+        config(models=("bad",), runs=1),
+        bench_id="db2",
+        sandbox=FakeSandbox(tmp_path),
+        calls_for=FakeModels(),
+        work_root=tmp_path,
+    )
+    out = tmp_path / "bench-db2"
+    saved = json.loads((out / "config.json").read_text())
+    saved["runs"] = 2  # as if stopped after run 1
+    (out / "config.json").write_text(json.dumps(saved))
+
+    imported = import_benchmark(conn, out)
+    assert (imported.scores, imported.status) == (1, "unfinished")
+    row = conn.execute(
+        "SELECT r.started_at, r.translations_expected, s.passed, s.tests_ran, s.score"
+        " FROM benchmark_run r JOIN benchmark_score s ON s.benchmark_run_id = r.id"
+    ).fetchone()
+    assert row == (None, 2, False, 0, Decimal("0.00"))  # it crashed, explanation failed too
+
+
+def test_loading_needs_a_benchmark_folder(conn: psycopg.Connection[Any], tmp_path: Path) -> None:
+    with pytest.raises(BenchmarkError, match=r"config\.json is missing"):
+        import_benchmark(conn, tmp_path / "bench-none")
+
+
+def test_expression_mode_is_allowed_for_translations(conn: psycopg.Connection[Any]) -> None:
+    conn.execute("INSERT INTO project (name) VALUES ('p')")
+    conn.execute(
+        "INSERT INTO program (project_id, name, source, source_sha256, loc)"
+        " SELECT id, 'x', '', repeat('0', 64), 0 FROM project"
+    )
+    for mode in ("paragraphs", "expressions", "program"):
+        conn.execute(
+            "INSERT INTO translation (program_id, target, mode, model, prompt_name,"
+            " prompt_version, status, attempts, stop_reason, record)"
+            " SELECT id, 'php', %s, 'm', 'p', 1, 'failed', 1, 'max_attempts', '{}' FROM program",
+            (mode,),
+        )
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "INSERT INTO translation (program_id, target, mode, model, prompt_name,"
+            " prompt_version, status, attempts, stop_reason, record)"
+            " SELECT id, 'php', 'manual', 'm', 'p', 1, 'failed', 1, 'x', '{}' FROM program"
+        )
