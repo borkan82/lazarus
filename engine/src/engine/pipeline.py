@@ -48,7 +48,7 @@ from engine.llm.ollama_client import (
 from engine.llm.prompts import Prompt, load_prompt
 from engine.runtime import cobol_runtime
 from engine.translate import php_target, python_target, skeleton_php, skeleton_python
-from engine.translate.paragraph_mode import Renderer, paragraph_proposer
+from engine.translate.paragraph_mode import ExpressionPrompts, Renderer, paragraph_proposer
 from engine.translate.repair_loop import (
     Attempt,
     Case,
@@ -71,7 +71,8 @@ RUNTIME_DIR = Path(cobol_runtime.__file__).parent
 DEFAULT_MODEL = "qwen2.5-coder:3b"
 DEFAULT_SEED = 42
 DEFAULT_MAX_ATTEMPTS = 3
-MODES = ("paragraphs", "program")
+MODES = ("paragraphs", "expressions", "program")
+LAYOUT_MODES = frozenset({"paragraphs", "expressions"})  # modes built on the skeleton
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,8 @@ class Target:
     paragraph_prompt: str
     paragraph_repair_prompt: str
     paragraph_rule_lines_prompt: str
+    expression_prompt: str
+    expression_repair_prompt: str
 
     @property
     def file_name(self) -> str:
@@ -116,6 +119,8 @@ TARGETS = {
         "translate_paragraph_python",
         "repair_paragraph_python",
         "paragraph_rule_lines_python",
+        "translate_expression_python",
+        "repair_expression_python",
     ),
     "php": Target(
         "php",
@@ -134,6 +139,8 @@ TARGETS = {
         "translate_paragraph_php",
         "repair_paragraph_php",
         "paragraph_rule_lines_php",
+        "translate_expression_php",
+        "repair_expression_php",
     ),
 }
 
@@ -322,8 +329,8 @@ def translate(
     if (generate is None) == (manual_code is None):
         raise ValueError("give either generate or manual_code")
     layout = analysis.layout if manual_code is None else None
-    if settings.mode == "paragraphs" and manual_code is None and layout is None:
-        raise ValueError("paragraph mode needs an analysis with a layout")
+    if settings.mode in LAYOUT_MODES and manual_code is None and layout is None:
+        raise ValueError(f"{settings.mode} mode needs an analysis with a layout")
     folder = workspace.fresh(target.name)
     source = analysis.source
 
@@ -331,9 +338,17 @@ def translate(
         task = load_prompt(target.paragraph_prompt)
         repair = load_prompt(target.paragraph_repair_prompt)
         rule_lines: Prompt | None = load_prompt(target.paragraph_rule_lines_prompt)
+        expressions = (
+            ExpressionPrompts(
+                load_prompt(target.expression_prompt), load_prompt(target.expression_repair_prompt)
+            )
+            if settings.mode == "expressions"
+            else None
+        )
     else:
         task, repair = target.task_prompt(), target.repair_prompt()
         rule_lines = None
+        expressions = None
     record: dict[str, Any] = {
         "sample": name,
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
@@ -375,6 +390,7 @@ def translate(
                 task_prompt=task,
                 repair_prompt=repair,
                 rule_lines_prompt=rule_lines,
+                expressions=expressions,
                 generate=generate_with,
             )
         return whole_program_proposer(
@@ -414,6 +430,15 @@ def translate(
                 rule_lines_prompt_name=rule_lines.name,
                 rule_lines_prompt_version=rule_lines.version,
                 rule_lines_prompt_sha256=rule_lines.sha256,
+            )
+        if expressions is not None:
+            record.update(
+                expression_prompt_name=expressions.task.name,
+                expression_prompt_version=expressions.task.version,
+                expression_prompt_sha256=expressions.task.sha256,
+                expression_repair_prompt_name=expressions.repair.name,
+                expression_repair_prompt_version=expressions.repair.version,
+                expression_repair_prompt_sha256=expressions.repair.sha256,
             )
         record.update(
             seed=settings.seed,

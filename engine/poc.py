@@ -48,6 +48,7 @@ from engine.pipeline import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_MODEL,
     DEFAULT_SEED,
+    LAYOUT_MODES,
     MODES,
     REPO_ROOT,
     TARGETS,
@@ -150,7 +151,7 @@ def run(args: argparse.Namespace) -> int:
     inputs = sample_inputs(directory)
 
     _step(1, "Reading the COBOL and mapping PIC types")
-    with_layout = args.mode == "paragraphs" and args.translation is None
+    with_layout = args.mode in LAYOUT_MODES and args.translation is None
     analysis = analyse(source, target=target, with_layout=with_layout)
     print(_indent(analysis.type_table))
     layout = analysis.layout
@@ -212,19 +213,24 @@ def run(args: argparse.Namespace) -> int:
         with OllamaClient(args.ollama_url) as client:
             print(
                 f"  {args.mode} mode, model {args.model}, seed {args.seed}, temperature 0"
-                + _prompt_labels(target, with_layout)
+                + _prompt_labels(target, args.mode if with_layout else "program")
             )
             outcome = go(generate=ollama_generate(client, settings))
     return _report(name, target, outcome)
 
 
-def _prompt_labels(target: Target, paragraph_mode: bool) -> str:
-    if paragraph_mode:
+def _prompt_labels(target: Target, mode: str) -> str:
+    if mode in LAYOUT_MODES:
         task = load_prompt(target.paragraph_prompt)
         repair = load_prompt(target.paragraph_repair_prompt)
     else:
         task, repair = target.task_prompt(), target.repair_prompt()
-    return f", prompts {task.label} / {repair.label}"
+    labels = f", prompts {task.label} / {repair.label}"
+    if mode == "expressions":
+        expression = load_prompt(target.expression_prompt)
+        expression_repair = load_prompt(target.expression_repair_prompt)
+        labels += f", {expression.label} / {expression_repair.label}"
+    return labels
 
 
 def _report(name: str, target: Target, outcome: TranslationOutcome) -> int:

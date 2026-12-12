@@ -33,6 +33,7 @@ from engine.jobs.queue import JobQueue
 from engine.jobs.store import Job, Store, conninfo
 from engine.llm.ollama_client import OllamaClient, OllamaError
 from engine.pipeline import (
+    LAYOUT_MODES,
     REPO_ROOT,
     TARGETS,
     WORK_DIR,
@@ -108,7 +109,7 @@ class JobRunner:
             raise ValueError(f"unknown target {job.target!r}")
         target = TARGETS[job.target]
         analysis = analyse(
-            program.source, target=target, with_layout=self.settings.mode == "paragraphs"
+            program.source, target=target, with_layout=self.settings.mode in LAYOUT_MODES
         )
         tests = self.store.test_cases(program.id)
         cases = run_reference(self.sandbox, workspace, [test for _, test in tests.values()])

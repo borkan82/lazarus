@@ -75,6 +75,8 @@ engine/poc.py  --target python|php  [--mode paragraphs|program]  samples/01-payr
    │       each output must match the case's expected_output.txt
    ├─3─ paragraphs mode (default): rules generate the program skeleton, Ollama
    │       writes one paragraph body per call (prompt + helper list + paragraph);
+   │    expressions mode: rules write each paragraph whole; Ollama answers one
+   │       question per COMPUTE expression or non-simple condition (a hole);
    │    program mode: Ollama writes the whole program (prompt + types + source)
    │       temperature 0, fixed seed
    └─4─ run it in the python or php sandbox on every case → ✅ or a diff;
@@ -108,6 +110,7 @@ a draft, never as correct.
 | Skeleton | `engine/src/engine/translate/skeleton.py`, `skeleton_python.py`, `skeleton_php.py` | Rules write everything but the paragraph bodies: variables with initial VALUEs, one setter per item that applies its PIC, each record's characters kept as stored with field setters writing into them, level-88 helpers, `global` lists, paragraph fall-through. Proven with hand-written bodies on every case (`tests/test_skeleton_sandbox.py`) |
 | Paragraph mode | `engine/src/engine/translate/paragraph_mode.py` | One model call per paragraph body; repairs only the paragraphs that need it |
 | Rule lines | `engine/src/engine/cobol/statements.py`, `engine/src/engine/translate/rule_lines.py` | Rules translate ACCEPT, SET ... TO TRUE and PERFORM VARYING (when its UNTIL is a simple comparison or a condition name) inside a paragraph. Such a paragraph gets a starting body (prompt `paragraph_rule_lines_*`): the rule lines as code, every other statement as a comment, nested as in the COBOL. The body must keep every rule line in order (in Python, a loop's lines indented under it) and give at least one line of code per statement comment. A paragraph the statement splitter cannot structure has no starting body |
+| Expression mode | `engine/src/engine/translate/planner.py`, `expression_checks.py` | `MODE=expressions`. The planner writes a whole paragraph body by rules (exact MOVE, plain ADD / SUBTRACT / MULTIPLY / DIVIDE, DISPLAY, ACCEPT, SET TO TRUE, PERFORM, PERFORM UNTIL / VARYING, IF, EVALUATE, STOP RUN, simple conditions) and leaves a hole for each COMPUTE expression and each condition that is not a simple comparison. The model answers one hole per call (prompts `translate_expression_*`, `repair_expression_*`); rules check the answer (one expression, exactly the data items and numbers of the COBOL, no float, in PHP no arithmetic operators) before it goes in. A paragraph with a statement the planner does not know is translated in paragraph mode. Proven with the hand-written expressions on every case (`tests/test_skeleton_sandbox.py`) |
 | Body checks | `engine/src/engine/translate/body_checks.py`, `paragraph_mode.cobol_left_in` | Rule checks on each body before it runs: COBOL words left in, a skeleton function used without a call or given the wrong arguments, an assignment to a data item, and in PHP `+ - * / %` on numbers or an undefined variable. They only report: a body that fails is not run, and goes back to the model with the message |
 | Prompts | `engine/src/engine/llm/prompts/*.md` | Front matter with `name` and `version`; the worked examples in `translate_python.md` and `translate_php.md` are checked by unit tests |
 | Ollama client | `engine/src/engine/llm/ollama_client.py` | `httpx`, one non-streaming call, `temperature=0`, fixed seed |
@@ -229,7 +232,9 @@ cobol-modernizer/
 │   │   │   ├── repair_loop.py †  # target-neutral repair loop
 │   │   │   ├── skeleton.py †     # program layout by rules (+ skeleton_python/php.py †)
 │   │   │   ├── paragraph_mode.py † # model writes paragraph bodies into the skeleton
-│   │   │   └── rule_lines.py †   # ACCEPT, SET TO TRUE, PERFORM VARYING written by rules
+│   │   │   ├── rule_lines.py †   # ACCEPT, SET TO TRUE, PERFORM VARYING written by rules
+│   │   │   ├── planner.py †      # expression mode: whole paragraphs by rules, with holes
+│   │   │   └── expression_checks.py † # rule checks on the model's answer for a hole
 │   │   ├── verify/
 │   │   │   ├── sandbox.py †
 │   │   │   ├── diff.py †

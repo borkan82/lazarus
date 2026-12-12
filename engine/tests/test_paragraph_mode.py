@@ -10,7 +10,7 @@ from engine.cobol.procedure import read_paragraphs
 from engine.llm.ollama_client import Generation
 from engine.llm.prompts import load_prompt
 from engine.translate import skeleton_python
-from engine.translate.paragraph_mode import cobol_left_in, paragraph_proposer
+from engine.translate.paragraph_mode import ExpressionPrompts, cobol_left_in, paragraph_proposer
 from engine.translate.repair_loop import (
     STOP_IDENTICAL,
     STOP_PASSED,
@@ -381,3 +381,116 @@ def test_a_body_that_drops_a_rule_line_is_not_run_and_is_told_so() -> None:
     )
     assert model.asked[-1] == "READ-EMPLOYEE"
     assert result.passed and len(runs) == 1
+
+
+# --- expression mode ------------------------------------------------------------
+
+EXPRESSIONS = ExpressionPrompts(
+    load_prompt("translate_expression_python"), load_prompt("repair_expression_python")
+)
+GROSS = 'ws_reg_hours * in_rate + ws_ot_hours * in_rate * Decimal("1.5")'
+
+
+class HoleModel:
+    """Answers expression prompts from a queue; paragraph prompts from ``bodies``."""
+
+    def __init__(self, answers: list[str], bodies: dict[str, str] | None = None) -> None:
+        self.answers = answers
+        self.bodies = bodies or {}
+        self.asked: list[str] = []
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt: str) -> Generation:
+        self.prompts.append(prompt)
+        if prompt.startswith("Translate one COBOL arithmetic expression"):
+            self.asked.append("hole")
+            answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            return reply(answer)
+        for name, body in self.bodies.items():
+            if f"body of `def {name.lower().replace('-', '_')}():`" in prompt:
+                self.asked.append(name)
+                return reply(body)
+        raise AssertionError("unexpected prompt")
+
+
+def run_expressions(
+    model: HoleModel,
+    runner: Callable[[str, bytes], RunResult],
+    source: str = SOURCE,
+    max_attempts: int = 3,
+) -> LoopResult:
+    layout = build_layout(source, read_program(source), read_paragraphs(source))
+    propose = paragraph_proposer(
+        layout=layout,
+        source=source,
+        renderer=skeleton_python,
+        languages=("python",),
+        task_prompt=load_prompt("translate_paragraph_python"),
+        repair_prompt=load_prompt("repair_paragraph_python"),
+        rule_lines_prompt=load_prompt("paragraph_rule_lines_python"),
+        generate=model,
+        expressions=EXPRESSIONS,
+    )
+    return run_until_equivalent(
+        propose=propose, cases=[CASE], run=runner, max_attempts=max_attempts
+    )
+
+
+def test_expression_mode_asks_only_for_the_holes() -> None:
+    model = HoleModel([GROSS])
+    runs: list[str] = []
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        runs.append(code)
+        return RunResult(b"OUT\n", b"", 0)
+
+    result = run_expressions(model, runner)
+    assert result.passed
+    assert model.asked == ["hole"]  # 01-payroll has one COMPUTE; the rest is rules
+    prompt = model.prompts[0]
+    assert "set_ws_gross(<EXPRESSION>, rounded=True)" in prompt
+    assert "`WS-REG-HOURS * IN-RATE + WS-OT-HOURS * IN-RATE * 1.5`" in prompt
+    assert "- in_rate: IN-RATE, Decimal" in prompt
+    assert f"    set_ws_gross({GROSS}, rounded=True)" in runs[0]
+    assert "    accept_ws_in_rec()" in runs[0]  # READ-EMPLOYEE, written by rules
+    part = result.final.parts[0]
+    assert (part.paragraph, part.prompt_label) == ("CALC-PAY#1", "translate_expression_python@v1")
+    assert result.final.prompt_label == "translate_expression_python@v1"
+
+
+def test_a_refused_answer_is_asked_again_with_the_reason() -> None:
+    model = HoleModel([GROSS.replace('Decimal("1.5")', "1.5"), GROSS])
+    runs: list[str] = []
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        runs.append(code)
+        return RunResult(b"OUT\n", b"", 0)
+
+    result = run_expressions(model, runner)
+    assert result.attempts[0].runs == []
+    assert "paragraph CALC-PAY#1: 1.5 is a float" in (result.attempts[0].extract_error or "")
+    assert "## Your previous answer" in model.prompts[1]
+    assert result.passed and len(runs) == 1
+
+
+def test_wrong_output_asks_the_holes_again_with_the_diff() -> None:
+    model = HoleModel([GROSS, GROSS.replace("ws_ot_hours * in_rate", "in_rate * ws_ot_hours")])
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        return RunResult(b"OUT\n" if "in_rate * ws_ot_hours" in code else b"WRONG\n", b"", 0)
+
+    result = run_expressions(model, runner)
+    assert result.passed and len(result.attempts) == 2
+    assert "+WRONG" in model.prompts[1]
+    assert result.attempts[1].prompt_label == "repair_expression_python@v1"
+
+
+def test_a_paragraph_without_a_plan_is_asked_for_as_a_whole() -> None:
+    source = SOURCE.replace("DISPLAY WS-OUT-LINE.", "DISPLAY WS-OUT-LINE UPON CONSOLE.")
+    body = "set_out_name(in_name)\nset_out_hours(in_hours)\nset_out_gross(ws_gross)\nprint_it()"
+    model = HoleModel([GROSS], {"PRINT-LINE": body})
+    result = run_expressions(model, lambda code, stdin: RunResult(b"OUT\n", b"", 0), source)
+    assert result.passed
+    assert model.asked == ["hole", "PRINT-LINE"]
+    labels = result.final.prompt_label
+    assert labels == "translate_expression_python@v1+translate_paragraph_python@v5"

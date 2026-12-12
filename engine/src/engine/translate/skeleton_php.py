@@ -7,7 +7,7 @@ import textwrap
 from collections.abc import Mapping
 
 from engine.cobol.procedure import Paragraph
-from engine.translate import rule_lines
+from engine.translate import expression_checks, planner, rule_lines
 from engine.translate.body_checks import php_problems
 from engine.translate.skeleton import (
     Assembled,
@@ -223,6 +223,38 @@ def normalise_body(code: str, function: str) -> str:
 def outline(source: str, paragraph: Paragraph, layout: Layout) -> rule_lines.Outline | None:
     """The starting body with the statements rules translate, or None."""
     return rule_lines.outline(source, paragraph, layout, rule_lines.PHP)
+
+
+def plan(source: str, paragraph: Paragraph, layout: Layout) -> planner.Plan | None:
+    """Expression mode: the body written by rules, with holes, or None."""
+    return planner.plan(source, paragraph, layout, planner.PHP)
+
+
+def answer_problems(answer: str, hole: planner.Hole) -> str | None:
+    """Why the model's answer cannot fill ``hole``, or None."""
+    return expression_checks.php_answer_problems(answer, hole)
+
+
+def hole_listing(hole: planner.Hole, layout: Layout) -> str:
+    """The data items a hole uses, for the expression prompt."""
+    out = []
+    for f in layout.fields:
+        if f.ident in hole.names:
+            if f.kind is Kind.NUMERIC:
+                sign = "signed" if f.signed else "unsigned"
+                pic = f"PIC {_s(f.spec)} ({sign}, {f.scale} decimals)"
+                out.append(f"- ${f.ident}: {f.cobol}, number string, {pic}")
+            else:
+                out.append(f"- ${f.ident}: {f.cobol}, text, {f.size} char(s)")
+    for c in layout.conditions:
+        if c.ident in hole.calls:
+            out.append(
+                f"- {c.ident}(): condition {c.cobol}, true when {c.parent.cobol} = {c.value!r}"
+            )
+    for g in layout.groups:
+        if g.ident in hole.calls:
+            out.append(f"- {g.ident}(): the characters of group {g.cobol}")
+    return "\n".join(out) or "(none: only numbers)"
 
 
 def check_body(body: str, layout: Layout) -> str | None:

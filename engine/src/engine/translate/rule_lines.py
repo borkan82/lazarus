@@ -283,13 +283,13 @@ class _Writer:
 
     def simple(self, statement: Simple, depth: int) -> None:
         cobol = words_of(statement.words)
-        lines = _accept(statement, self.layout) or _set_true(statement, self.layout)
+        lines = accept_lines(statement, self.layout) or set_true_lines(statement, self.layout)
         if lines:
             for line in lines:
                 self.rule(depth, self.syntax.statement(line), cobol)
             return
         if statement.verb == "PERFORM":
-            loop = _varying(statement.words, self.layout, self.syntax)
+            loop = varying(statement.words, self.layout, self.syntax)
             if loop is not None:
                 target = statement.words[1].text
                 self.loop(loop, depth, cobol, lambda d: self._call(d, target, cobol))
@@ -301,7 +301,7 @@ class _Writer:
 
     def compound(self, block: Block, depth: int) -> None:
         if block.verb == "PERFORM":
-            loop = _varying(block.header, self.layout, self.syntax)
+            loop = varying(block.header, self.layout, self.syntax)
             if loop is not None:
                 body = block.branches[0].body
                 self.loop(loop, depth, words_of(block.header), lambda d: self.block(body, d))
@@ -314,7 +314,7 @@ class _Writer:
         end = {"IF": "END-IF", "EVALUATE": "END-EVALUATE"}.get(block.verb, "END-PERFORM")
         self.emit(depth, f"{self.syntax.comment} {end}")
 
-    def loop(self, loop: _Loop, depth: int, cobol: str, body: _BodyWriter) -> None:
+    def loop(self, loop: Loop, depth: int, cobol: str, body: _BodyWriter) -> None:
         syntax = self.syntax
         self.rule(depth, syntax.statement(f"set_{loop.counter}({loop.start})"), cobol)
         header = self.rule(depth, syntax.loop_open(loop.test), cobol)
@@ -335,14 +335,14 @@ class _BodyWriter(Protocol):
 
 
 @dataclass(frozen=True)
-class _Loop:
+class Loop:
     counter: str  # ident of the VARYING data item
     start: str
     by: str
     test: str  # the UNTIL condition, in the target language
 
 
-def _accept(statement: Simple, layout: Layout) -> list[str]:
+def accept_lines(statement: Simple, layout: Layout) -> list[str]:
     words = statement.words
     if statement.verb != "ACCEPT" or len(words) != 2 or words[1].literal:
         return []
@@ -350,7 +350,7 @@ def _accept(statement: Simple, layout: Layout) -> list[str]:
     return [f"accept_{name}()"] if name in layout.accepted else []
 
 
-def _set_true(statement: Simple, layout: Layout) -> list[str]:
+def set_true_lines(statement: Simple, layout: Layout) -> list[str]:
     words = [t.text for t in statement.words]
     if statement.verb != "SET" or words[-2:] != ["TO", "TRUE"] or len(words) < 4:
         return []
@@ -361,7 +361,7 @@ def _set_true(statement: Simple, layout: Layout) -> list[str]:
     return [f"set_{conditions[t.text]}()" for t in targets]
 
 
-def _varying(header: tuple[Token, ...], layout: Layout, syntax: Syntax) -> _Loop | None:
+def varying(header: tuple[Token, ...], layout: Layout, syntax: Syntax) -> Loop | None:
     """PERFORM [P] VARYING I FROM A BY B UNTIL C, when every part has an exact translation."""
     words = [t.text if not t.literal else "'" for t in header]
     if "VARYING" not in words or "AFTER" in words:
@@ -384,17 +384,19 @@ def _varying(header: tuple[Token, ...], layout: Layout, syntax: Syntax) -> _Loop
     counter = fields.get(counter_token.text)
     if counter is None or counter_token.literal or counter.kind is not Kind.NUMERIC:
         return None
-    start = _numeric_operand(start_token, fields, syntax)
-    by = _numeric_operand(by_token, fields, syntax)
+    start = numeric_operand(start_token, fields, syntax)
+    by = numeric_operand(by_token, fields, syntax)
     test = condition(tuple(rest[6:]), layout, syntax)
     if start is None or by is None or test is None:
         return None
-    return _Loop(counter.ident, start, by, test)
+    return Loop(counter.ident, start, by, test)
 
 
-def _numeric_operand(token: Token, fields: dict[str, Field], syntax: Syntax) -> str | None:
+def numeric_operand(token: Token, fields: dict[str, Field], syntax: Syntax) -> str | None:
     if token.literal:
         return None
+    if token.text in _ZERO:
+        return "0"
     if _NUMBER.match(token.text):
         return syntax.number(token.text)
     item = fields.get(token.text)
@@ -444,8 +446,8 @@ def condition(tokens: tuple[Token, ...], layout: Layout, syntax: Syntax) -> str 
         return None
     if negated:
         op = _NEGATED[op]
-    a = _operand(left, layout, syntax)
-    b = _operand(right, layout, syntax)
+    a = operand(left, layout, syntax)
+    b = operand(right, layout, syntax)
     if a is None or b is None:
         return None
     (kind_a, code_a), (kind_b, code_b) = a, b
@@ -456,7 +458,7 @@ def condition(tokens: tuple[Token, ...], layout: Layout, syntax: Syntax) -> str 
     return None
 
 
-def _operand(token: Token, layout: Layout, syntax: Syntax) -> tuple[str, str] | None:
+def operand(token: Token, layout: Layout, syntax: Syntax) -> tuple[str, str] | None:
     """("number" | "text", code) for an operand rules can compare exactly."""
     if token.literal:
         text = token.text
