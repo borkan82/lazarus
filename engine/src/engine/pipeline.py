@@ -152,7 +152,7 @@ class Settings:
     ollama_url: str = DEFAULT_URL
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
-    mode: str = "paragraphs"
+    mode: str = "expressions"
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -170,7 +170,7 @@ class Settings:
             ollama_url=env.get("OLLAMA_URL", DEFAULT_URL),
             max_attempts=int(env.get("MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS)),
             max_output_tokens=int(env.get("MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)),
-            mode=env.get("MODE", "paragraphs"),
+            mode=env.get("MODE", "expressions"),
         )
 
 

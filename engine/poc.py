@@ -100,8 +100,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         choices=MODES,
-        default=os.environ.get("MODE", "paragraphs"),
-        help="paragraphs: rules write the skeleton, the model the bodies (default);"
+        default=os.environ.get("MODE", "expressions"),
+        help="expressions: rules write each paragraph, the model fills the holes (default);"
+        " paragraphs: rules write the skeleton, the model the bodies;"
         " program: the model writes the whole program",
     )
     parser.add_argument("--model", default=os.environ.get("OLLAMA_MODEL", DEFAULT_MODEL))

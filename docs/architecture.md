@@ -73,9 +73,9 @@ engine/poc.py  --target python|php  [--mode paragraphs|program]  samples/01-payr
    ├─1─ read COBOL → reject unsupported constructs → PIC types by rules → type table
    ├─2─ run the original in the gnucobol sandbox on every test case;
    │       each output must match the case's expected_output.txt
-   ├─3─ paragraphs mode (default): rules generate the program skeleton, Ollama
+   ├─3─ paragraphs mode: rules generate the program skeleton, Ollama
    │       writes one paragraph body per call (prompt + helper list + paragraph);
-   │    expressions mode: rules write each paragraph whole; Ollama answers one
+   │    expressions mode (default): rules write each paragraph whole; Ollama answers one
    │       question per COMPUTE expression or non-simple condition (a hole);
    │    program mode: Ollama writes the whole program (prompt + types + source)
    │       temperature 0, fixed seed

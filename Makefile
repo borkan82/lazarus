@@ -4,7 +4,7 @@ export
 OLLAMA_MODEL ?= qwen2.5-coder:3b
 SAMPLE ?= 01-payroll
 TARGET ?= python
-MODE ?= paragraphs
+MODE ?= expressions
 SAMPLES := $(sort $(notdir $(wildcard samples/[0-9]*)))
 ENGINE := uv run --project engine
 # PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
@@ -25,7 +25,7 @@ build:         ## build the sandbox images and the app image
 pull-model:    ## download $(OLLAMA_MODEL) into the Ollama container
 	docker compose exec ollama ollama pull $(OLLAMA_MODEL)
 
-poc:           ## translate and check one sample: make poc SAMPLE=02-savings TARGET=php [MODE=expressions|program]
+poc:           ## translate and check one sample: make poc SAMPLE=02-savings TARGET=php [MODE=paragraphs|program]
 	$(ENGINE) python engine/poc.py --target $(TARGET) --mode $(MODE) samples/$(SAMPLE)
 
 poc-all:       ## run the proof of concept on every sample, keep going on failure
