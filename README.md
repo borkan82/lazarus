@@ -21,8 +21,8 @@ sandboxes, and the results are stored in PostgreSQL. See
 
 ## Status
 
-**Phase 4 (benchmark) is in progress.** The multi-model benchmark, its storage
-and its pages are done; the first results are below.
+**Phase 4 (benchmark) is finished.** The multi-model benchmark, its storage and
+its pages are done; the first results are below.
 
 The web app at http://127.0.0.1:8080 takes a COBOL program with test inputs,
 queues explain and translate jobs for the worker (`make worker`) and shows

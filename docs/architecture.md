@@ -438,7 +438,7 @@ per second" view.
 - [x] Test results per translation, with diffs
 - [x] `bin/import-samples.php` (`make import-samples`): the 5 samples as the "Demo samples" project, with their hand-checked expected output; safe to run again
 
-### Phase 4: Benchmark
+### Phase 4: Benchmark, finished (`llama3.2:3b` has one run of three)
 - [x] Multi-model runner (`make bench`): models × modes × samples × targets × runs, resumable, results in `.work/bench-<id>/`
 - [x] Score table and charts in the UI (`/benchmarks`): table, score bars per model and mode, heatmap of runs passed per sample and target, from PostgreSQL
 - [x] Published benchmark results in the README (first benchmark, 2026-12-12; `llama3.2:3b` with one run)

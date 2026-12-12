@@ -15,7 +15,7 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 4 — Benchmark, in progress** (started 2026-12-12). Phase 3 (Service + UI) is finished.
+**Phase 4 — Benchmark, finished** (2026-12-12). Phase 5 (polish) starts only when I ask for it.
 
 Phase 1 (CLI proof of concept) is closed on the tooling side and Phase 2 (verification + PHP target) is finished: `engine/poc.py` and `engine/explain.py` run the whole pipeline on the 5 samples, for Python and PHP, in paragraph mode. See `docs/architecture.md` for what each phase delivered.
 
@@ -46,7 +46,7 @@ Decisions (still in force):
 - Paragraph mode (`MODE=paragraphs`, the default until 2026-12-12): rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 - Expression mode (`MODE=expressions`, `translate/planner.py`) is the default since 2026-12-12, because it passes 9 of 10 against 5 of 10 and its rule-written part is proven on every case: rules write each paragraph whole (statements, blocks, loops, simple conditions), and the model answers one question per COMPUTE expression or non-simple condition, checked by rules (`translate/expression_checks.py`) before it goes in. A paragraph the planner cannot write falls back to paragraph mode. The Phase 4 benchmark should still run paragraph (and program) mode explicitly to measure COBOL translation by the model; in expression mode it would measure little more than expressions. Each translation records its mode.
 
-Phase 4 so far: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). The UI shows them at `/benchmarks` (score table, score chart, heatmap of runs passed), read through `GET /api/benchmarks[/{id}]`. The first results are in the README (2026-12-12; `llama3.2:3b` has one run: it does not fit in 4 GB of VRAM, needs unloading per request to stay within RAM, and was too slow to finish).
+Phase 4 delivered: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). The UI shows them at `/benchmarks` (score table, score chart, heatmap of runs passed), read through `GET /api/benchmarks[/{id}]`. The first results are in the README (2026-12-12; `llama3.2:3b` has one run: it does not fit in 4 GB of VRAM, needs unloading per request to stay within RAM, and was too slow to finish). Do not build Phase 5 items (CI, copybooks, `REDEFINES`, `COMP-3`, zip export) until I ask.
 
 Update this section when a phase is finished.
 
