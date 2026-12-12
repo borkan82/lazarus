@@ -443,8 +443,8 @@ per second" view.
 - [x] Score table and charts in the UI (`/benchmarks`): table, score bars per model and mode, heatmap of runs passed per sample and target, from PostgreSQL
 - [x] Published benchmark results in the README (first benchmark, 2026-12-12; `llama3.2:3b` with one run)
 
-### Phase 5: Polish
-- [ ] GitLab CI: lint, PHPUnit, pytest, nightly benchmark
+### Phase 5: Polish, in progress
+- [x] CI on GitHub Actions (`.github/workflows/ci.yml`): `make lint` and `make test` on every push and pull request, against the real images, PostgreSQL and Redis; the benchmark stays manual, since it needs the GPU
 - [ ] Copybook support, `REDEFINES`, `COMP-3`
 - [ ] Export a translated project as a zip
 

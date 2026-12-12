@@ -15,7 +15,7 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 4 — Benchmark, finished** (2026-12-12). Phase 5 (polish) starts only when I ask for it.
+**Phase 5 — Polish, in progress** (started 2026-12-12). Phase 4 (Benchmark) is finished.
 
 Phase 1 (CLI proof of concept) is closed on the tooling side and Phase 2 (verification + PHP target) is finished: `engine/poc.py` and `engine/explain.py` run the whole pipeline on the 5 samples, for Python and PHP, in paragraph mode. See `docs/architecture.md` for what each phase delivered.
 
@@ -34,6 +34,7 @@ Decisions (still in force):
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
 - The repair loop stops early when a repair returns identical code, and in paragraph mode before a repair whose prompt would repeat (a still-unusable paragraph, or every paragraph asked for, would get the same prompt as last time), since at temperature 0 the reply would repeat too.
 - UI: vanilla JS (`fetch()` + polling), no htmx and no frontend framework.
+- CI: GitHub Actions, where the repo is hosted (the roadmap once said GitLab). It runs lint and tests only; the benchmark needs Ollama on the GPU and stays a manual `make bench`.
 - The job worker runs on the host (`make worker`, with `uv`), like `poc.py`, so no container gets the Docker socket. PostgreSQL and Redis publish their ports on `127.0.0.1` only. The internal FastAPI (`engine-api`) runs in a container: rules only, no generated code, no socket.
 - The pipeline lives in `engine/src/engine/pipeline.py`; `poc.py`, `explain.py` and the worker only call it. Every run works in `.work/<key>/` (a sample name or `job-<id>`) with `program.cbl`; all sandboxes mount `.work` read-only.
 - Queue protocol: the app inserts the `job` row (status `queued`), then `LPUSH cobol:jobs <id>`; the worker moves the id to `cobol:jobs:working` while it runs it. PostgreSQL holds the status; a job is `done` when the pipeline ran to the end (the translation's own status says whether it passed) and `failed` only when it could not run, with a message for the user.
@@ -46,7 +47,9 @@ Decisions (still in force):
 - Paragraph mode (`MODE=paragraphs`, the default until 2026-12-12): rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 - Expression mode (`MODE=expressions`, `translate/planner.py`) is the default since 2026-12-12, because it passes 9 of 10 against 5 of 10 and its rule-written part is proven on every case: rules write each paragraph whole (statements, blocks, loops, simple conditions), and the model answers one question per COMPUTE expression or non-simple condition, checked by rules (`translate/expression_checks.py`) before it goes in. A paragraph the planner cannot write falls back to paragraph mode. The Phase 4 benchmark should still run paragraph (and program) mode explicitly to measure COBOL translation by the model; in expression mode it would measure little more than expressions. Each translation records its mode.
 
-Phase 4 delivered: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). The UI shows them at `/benchmarks` (score table, score chart, heatmap of runs passed), read through `GET /api/benchmarks[/{id}]`. The first results are in the README (2026-12-12; `llama3.2:3b` has one run: it does not fit in 4 GB of VRAM, needs unloading per request to stay within RAM, and was too slow to finish). Do not build Phase 5 items (CI, copybooks, `REDEFINES`, `COMP-3`, zip export) until I ask.
+Phase 4 delivered: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). The UI shows them at `/benchmarks` (score table, score chart, heatmap of runs passed), read through `GET /api/benchmarks[/{id}]`. The first results are in the README (2026-12-12; `llama3.2:3b` has one run: it does not fit in 4 GB of VRAM, needs unloading per request to stay within RAM, and was too slow to finish).
+
+Phase 5 so far: CI on GitHub Actions (`.github/workflows/ci.yml`) runs `make lint` and `make test` on every push and pull request, with the sandbox, app and engine-api images built and PostgreSQL and Redis running; `REQUIRE_SERVICES=1` makes tests that need them fail instead of skip. Still to come, in an order to agree: copybooks with `REDEFINES` and `COMP-3`, and zip export.
 
 Update this section when a phase is finished.
 

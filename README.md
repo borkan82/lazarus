@@ -21,8 +21,9 @@ sandboxes, and the results are stored in PostgreSQL. See
 
 ## Status
 
-**Phase 4 (benchmark) is finished.** The multi-model benchmark, its storage and
-its pages are done; the first results are below.
+**Phase 5 (polish) is in progress**: CI runs on every push. Phase 4 (benchmark)
+is finished: the multi-model benchmark, its storage and its pages are done, and
+the first results are below.
 
 The web app at http://127.0.0.1:8080 takes a COBOL program with test inputs,
 queues explain and translate jobs for the worker (`make worker`) and shows
@@ -112,6 +113,9 @@ make bench-import BENCH_ID=...    # load a benchmark into PostgreSQL for /benchm
 make test          # pytest + PHPUnit
 make lint          # ruff + mypy --strict, php-cs-fixer + PHPStan level 8
 ```
+
+CI (GitHub Actions) runs `make lint` and `make test` on every push and pull
+request; the benchmark is not part of it, since it needs the GPU.
 
 Each run writes the translation and a JSON record (model, prompt version, seed,
 result) to `.work/<sample>/<target>/`. A benchmark writes `.work/bench-<id>/`

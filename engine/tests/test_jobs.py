@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-import pytest
 import redis
 
 from engine.jobs.queue import JobQueue
@@ -240,12 +239,10 @@ def test_a_job_that_is_not_queued_is_skipped_and_running_jobs_are_requeued(
     assert job_row(conn, job)[0] == "queued"
 
 
-def test_the_queue_is_first_in_first_out_and_recovers_working_jobs() -> None:
-    client = redis.Redis(host="127.0.0.1", port=6379, socket_connect_timeout=3)
-    try:
-        client.ping()
-    except redis.exceptions.ConnectionError as exc:
-        pytest.skip(f"Redis is not reachable (make up): {exc}")
+def test_the_queue_is_first_in_first_out_and_recovers_working_jobs(
+    redis_client: redis.Redis,
+) -> None:
+    client = redis_client
     prefix = f"test-{secrets.token_hex(6)}"
     queue = JobQueue(client, prefix)
     try:

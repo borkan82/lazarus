@@ -1,0 +1,58 @@
+# Lint and tests on every push and pull request: the same `make lint` and
+# `make test` as on the dev machine, against the same Docker images and
+# services. Ollama is not started and no model is called: the benchmark needs
+# the GPU and runs by hand (`make bench`, docs/benchmark-method.md).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # Tests that need PostgreSQL or Redis fail instead of skipping.
+      REQUIRE_SERVICES: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: engine/uv.lock
+
+      - name: Settings
+        # The example settings are enough: everything binds to 127.0.0.1 and the
+        # database password only has to match between the services and the tests.
+        run: cp .env.example .env
+
+      - name: Build the sandbox, app and engine-api images
+        run: make build
+
+      - name: Start PostgreSQL and Redis
+        run: docker compose up -d --wait postgres redis
+
+      - name: PHP dependencies
+        run: make app-install
+
+      - name: Engine dependencies
+        run: uv sync --project engine --locked
+
+      - name: Lint
+        run: make lint
+
+      - name: Test
+        run: make test
+
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=200 postgres redis
