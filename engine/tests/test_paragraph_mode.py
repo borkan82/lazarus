@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import textwrap
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from engine.cobol.data_division import read_program
@@ -33,10 +35,18 @@ def reply(body: str) -> Generation:
 
 
 class Model:
-    """Answers each prompt with the next reply for the paragraph it names."""
+    """Answers each prompt with the next reply for the paragraph it names.
 
-    def __init__(self, replies: dict[str, list[Generation]]) -> None:
+    READ-EMPLOYEE starts with ACCEPT WS-IN-REC, which rules translate, then an IF:
+    unless ``keep_rule_lines`` is False, its replies keep the rule line and the IF
+    around the given body, as the rule-line check wants.
+    """
+
+    def __init__(
+        self, replies: dict[str, list[Generation]], *, keep_rule_lines: bool = True
+    ) -> None:
         self.replies = replies
+        self.keep_rule_lines = keep_rule_lines
         self.asked: list[str] = []
 
     def __call__(self, prompt: str) -> Generation:
@@ -46,8 +56,23 @@ class Model:
                 self.asked.append(name)
                 self.last_prompt = prompt
                 queue = self.replies[name]
-                return queue.pop(0) if len(queue) > 1 else queue[0]
+                answer = queue.pop(0) if len(queue) > 1 else queue[0]
+                if name == "READ-EMPLOYEE" and self.keep_rule_lines:
+                    return _with_accept(answer)
+                return answer
         raise AssertionError("prompt names no paragraph")
+
+
+def _with_accept(answer: Generation) -> Generation:
+    fence = "```python\n"
+    text = answer.text
+    fenced = text.startswith(fence)
+    code = text[len(fence) :].split("```")[0] if fenced else text
+    code = READ_PREFIX + textwrap.indent(code.strip("\n"), "    ") + "\n"
+    return replace(answer, text=f"{fence}{code}```" if fenced else code)
+
+
+READ_PREFIX = 'accept_ws_in_rec()\nif same(in_name, "END"):\n'
 
 
 def run_loop(
@@ -60,6 +85,7 @@ def run_loop(
         languages=("python",),
         task_prompt=load_prompt("translate_paragraph_python"),
         repair_prompt=load_prompt("repair_paragraph_python"),
+        rule_lines_prompt=load_prompt("paragraph_rule_lines_python"),
         generate=model,
     )
     return run_until_equivalent(
@@ -301,3 +327,57 @@ def test_a_usable_paragraph_with_a_repeated_prompt_does_not_stop_the_others() ->
     result = run_loop(model, runner, max_attempts=5)
     assert result.passed and len(result.attempts) == 3
     assert result.stop_detail is None
+
+
+def test_only_a_paragraph_with_rule_lines_gets_a_starting_body() -> None:
+    model = good_model()
+    prompts: dict[str, str] = {}
+
+    def generate(prompt: str) -> Generation:
+        answer = model(prompt)
+        prompts[model.asked[-1]] = prompt
+        return answer
+
+    propose = paragraph_proposer(
+        layout=LAYOUT,
+        source=SOURCE,
+        renderer=skeleton_python,
+        languages=("python",),
+        task_prompt=load_prompt("translate_paragraph_python"),
+        repair_prompt=load_prompt("repair_paragraph_python"),
+        rule_lines_prompt=load_prompt("paragraph_rule_lines_python"),
+        generate=generate,
+    )
+    propose(None)
+    read = prompts["READ-EMPLOYEE"]
+    assert "## Start from this body" in read
+    assert "```python\naccept_ws_in_rec()\n# IF IN-NAME = 'END'\n    # MOVE 'Y' TO WS-EOF\n" in read
+    # Without rule lines the prompt is the task alone, ending with the paragraph.
+    assert "## Start from this body" not in prompts["CALC-PAY"]
+    assert prompts["CALC-PAY"].endswith("ADD 1 TO WS-COUNT.\n```\n")
+
+
+def test_a_body_that_drops_a_rule_line_is_not_run_and_is_told_so() -> None:
+    model = Model(
+        {
+            **{name: [reply("ok()")] for name in NAMES},
+            "READ-EMPLOYEE": [
+                reply('if same(in_name, "END"):\n    set_ws_eof("Y")'),
+                reply('accept_ws_in_rec()\nif same(in_name, "END"):\n    set_ws_eof("Y")'),
+            ],
+        },
+        keep_rule_lines=False,
+    )
+    runs: list[str] = []
+
+    def runner(code: str, stdin: bytes) -> RunResult:
+        runs.append(code)
+        return RunResult(b"OUT\n", b"", 0)
+
+    result = run_loop(model, runner)
+    assert result.attempts[0].runs == []
+    assert "the line `accept_ws_in_rec()` (rules translated ACCEPT WS-IN-REC so) is missing" in (
+        result.attempts[0].extract_error or ""
+    )
+    assert model.asked[-1] == "READ-EMPLOYEE"
+    assert result.passed and len(runs) == 1

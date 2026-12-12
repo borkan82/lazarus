@@ -1,6 +1,6 @@
 ---
 name: translate_paragraph_php
-version: 4
+version: 5
 ---
 Translate one COBOL paragraph into the body of a PHP 8.3 function.
 
@@ -165,3 +165,4 @@ Translate this paragraph into the body of `function {{FUNCTION}}(): void`
 ```cobol
 {{PARAGRAPH}}
 ```
+{{RULE_LINES}}

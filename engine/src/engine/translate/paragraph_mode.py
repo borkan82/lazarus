@@ -5,6 +5,11 @@ paragraphs that need it: the ones whose reply could not be used, else the one
 the crash points to, else (wrong output, timeout) all of them. Bodies that were
 not asked for again are kept. The loop in :mod:`repair_loop` then runs and
 judges the assembled program exactly as in whole-program mode.
+
+A paragraph with statements that rules translate (ACCEPT, SET ... TO TRUE,
+PERFORM VARYING; see :mod:`rule_lines`) also gets a starting body with those
+lines written, and a body that loses one of them, or deletes a statement instead
+of translating it, is refused before anything runs.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from engine.translate.repair_loop import (
     Propose,
     RepeatedPromptError,
 )
+from engine.translate.rule_lines import Outline
 from engine.translate.skeleton import Assembled, Layout, ident
 
 
@@ -40,6 +46,8 @@ class Renderer(Protocol):
     def normalise_body(self, code: str, function: str) -> str: ...
 
     def check_body(self, body: str, layout: Layout) -> str | None: ...
+
+    def outline(self, source: str, paragraph: Paragraph, layout: Layout) -> Outline | None: ...
 
     def error_paragraph(self, stderr: str, assembled: Assembled) -> str | None: ...
 
@@ -116,19 +124,32 @@ def paragraph_proposer(
     languages: tuple[str, ...],
     task_prompt: Prompt,
     repair_prompt: Prompt,
+    rule_lines_prompt: Prompt,
     generate: Generate,
 ) -> Propose:
-    """Build the proposer the shared loop calls once per attempt."""
+    """Build the proposer the shared loop calls once per attempt.
+
+    ``rule_lines_prompt`` adds the starting body to the task of a paragraph that
+    has statements rules translate; other paragraphs get the task prompt alone.
+    """
     lines = source.splitlines()
     api = renderer.api_listing(layout)
+    outlines = {p.name: renderer.outline(source, p, layout) for p in layout.paragraphs}
     state = _State()
 
     def cobol_of(paragraph: Paragraph) -> str:
         return "\n".join(lines[paragraph.line - 1 : paragraph.end_line]).rstrip()
 
     def task_text(paragraph: Paragraph) -> str:
+        outline = outlines[paragraph.name]
+        function = ident(paragraph.name)
+        rules = (
+            rule_lines_prompt.render(FUNCTION=function, OUTLINE=outline.text)
+            if outline is not None
+            else ""
+        )
         return task_prompt.render(
-            API=api, FUNCTION=ident(paragraph.name), PARAGRAPH=cobol_of(paragraph)
+            API=api, FUNCTION=function, PARAGRAPH=cobol_of(paragraph), RULE_LINES=rules
         )
 
     def prompt_for(paragraph: Paragraph, previous: Attempt | None) -> str:
@@ -160,7 +181,12 @@ def paragraph_proposer(
                     error = str(exc)
                 else:
                     state.shown[paragraph.name] = body
-                    error = cobol_left_in(body) or renderer.check_body(body, layout)
+                    outline = outlines[paragraph.name]
+                    error = (
+                        (outline.problems(body) if outline is not None else None)
+                        or cobol_left_in(body)
+                        or renderer.check_body(body, layout)
+                    )
                     if error is None:
                         state.bodies[paragraph.name] = body
                         state.unusable.discard(paragraph.name)

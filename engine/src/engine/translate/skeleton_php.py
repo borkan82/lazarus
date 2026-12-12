@@ -6,6 +6,8 @@ import re
 import textwrap
 from collections.abc import Mapping
 
+from engine.cobol.procedure import Paragraph
+from engine.translate import rule_lines
 from engine.translate.body_checks import php_problems
 from engine.translate.skeleton import (
     Assembled,
@@ -216,6 +218,11 @@ def normalise_body(code: str, function: str) -> str:
     kept = [line for line in text.splitlines() if not _DROP.match(line)]
     body = textwrap.dedent("\n".join(kept)).strip("\n")
     return body if body.strip() else "// (empty paragraph)"
+
+
+def outline(source: str, paragraph: Paragraph, layout: Layout) -> rule_lines.Outline | None:
+    """The starting body with the statements rules translate, or None."""
+    return rule_lines.outline(source, paragraph, layout, rule_lines.PHP)
 
 
 def check_body(body: str, layout: Layout) -> str | None:

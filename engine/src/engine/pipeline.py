@@ -91,6 +91,7 @@ class Target:
     languages: tuple[str, ...]  # code-block labels of a paragraph body
     paragraph_prompt: str
     paragraph_repair_prompt: str
+    paragraph_rule_lines_prompt: str
 
     @property
     def file_name(self) -> str:
@@ -114,6 +115,7 @@ TARGETS = {
         ("python", "py", "python3"),
         "translate_paragraph_python",
         "repair_paragraph_python",
+        "paragraph_rule_lines_python",
     ),
     "php": Target(
         "php",
@@ -131,6 +133,7 @@ TARGETS = {
         ("php",),
         "translate_paragraph_php",
         "repair_paragraph_php",
+        "paragraph_rule_lines_php",
     ),
 }
 
@@ -327,8 +330,10 @@ def translate(
     if layout is not None:
         task = load_prompt(target.paragraph_prompt)
         repair = load_prompt(target.paragraph_repair_prompt)
+        rule_lines: Prompt | None = load_prompt(target.paragraph_rule_lines_prompt)
     else:
         task, repair = target.task_prompt(), target.repair_prompt()
+        rule_lines = None
     record: dict[str, Any] = {
         "sample": name,
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
@@ -361,6 +366,7 @@ def translate(
 
     def proposer(generate_with: Generate) -> Propose:
         if layout is not None:
+            assert rule_lines is not None
             return paragraph_proposer(
                 layout=layout,
                 source=source,
@@ -368,6 +374,7 @@ def translate(
                 languages=target.languages,
                 task_prompt=task,
                 repair_prompt=repair,
+                rule_lines_prompt=rule_lines,
                 generate=generate_with,
             )
         return whole_program_proposer(
@@ -401,6 +408,14 @@ def translate(
             repair_prompt_name=repair.name,
             repair_prompt_version=repair.version,
             repair_prompt_sha256=repair.sha256,
+        )
+        if rule_lines is not None:
+            record.update(
+                rule_lines_prompt_name=rule_lines.name,
+                rule_lines_prompt_version=rule_lines.version,
+                rule_lines_prompt_sha256=rule_lines.sha256,
+            )
+        record.update(
             seed=settings.seed,
             temperature=0.0,
             max_attempts=settings.max_attempts,

@@ -1,6 +1,6 @@
 ---
 name: translate_paragraph_python
-version: 4
+version: 5
 ---
 Translate one COBOL paragraph into the body of a Python function.
 
@@ -155,3 +155,4 @@ Translate this paragraph into the body of `def {{FUNCTION}}():`
 ```cobol
 {{PARAGRAPH}}
 ```
+{{RULE_LINES}}
