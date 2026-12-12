@@ -123,3 +123,26 @@ def test_missing_response_text() -> None:
         pytest.raises(OllamaError, match="no 'response'"),
     ):
         client.generate(model="m", prompt="p", seed=1)
+
+
+def test_unload_asks_ollama_to_free_the_model_after_answering() -> None:
+    bodies: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"model": "m", "response": "ok"})
+
+    with OllamaClient("http://ollama", transport=httpx.MockTransport(handler)) as client:
+        client.generate(model="m", prompt="a", seed=1)
+        client.generate(model="m", prompt="b", seed=1, unload=True)
+
+    assert "keep_alive" not in bodies[0]
+    assert bodies[1]["keep_alive"] == 0
+
+
+def test_model_sizes_come_from_the_tags() -> None:
+    tags = {"models": [{"name": "b:1", "size": 5}, {"name": "a:2"}, {"size": 1}]}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=tags))
+    with OllamaClient("http://ollama", transport=transport) as client:
+        assert client.model_sizes() == {"b:1": 5, "a:2": None}
+        assert client.models() == ["a:2", "b:1"]

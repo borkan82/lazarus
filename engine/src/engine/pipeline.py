@@ -153,6 +153,7 @@ class Settings:
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     mode: str = "expressions"
+    unload_after_request: bool = False  # see OllamaClient.generate(unload=...)
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -302,6 +303,7 @@ def ollama_generate(client: OllamaClient, settings: Settings) -> Generate:
             prompt=prompt,
             seed=settings.seed,
             max_output_tokens=settings.max_output_tokens,
+            unload=settings.unload_after_request,
         )
 
     return generate
@@ -446,6 +448,8 @@ def translate(
             max_attempts=settings.max_attempts,
             max_output_tokens=settings.max_output_tokens,
         )
+        if settings.unload_after_request:
+            record["unload_after_request"] = True
         result = run_until_equivalent(
             propose=proposer(generate),
             cases=cases,
@@ -540,6 +544,7 @@ def ollama_generate_json(client: OllamaClient, settings: Settings) -> GenerateJs
             seed=settings.seed,
             max_output_tokens=settings.max_output_tokens,
             json_schema=schema,
+            unload=settings.unload_after_request,
         )
 
     return generate

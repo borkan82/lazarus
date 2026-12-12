@@ -70,6 +70,9 @@ class BenchConfig:
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     ollama_url: str = DEFAULT_URL
+    # Models Ollama unloads after every request. This changes how a model is run,
+    # not what it answers, so a resume may change it (config.json records it).
+    unload_models: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.models:
@@ -88,6 +91,9 @@ class BenchConfig:
             raise BenchmarkError("no targets given")
         if self.runs < 1:
             raise BenchmarkError("runs must be at least 1")
+        for model in self.unload_models:
+            if model not in self.models:
+                raise BenchmarkError(f"unload model {model!r} is not among the models")
 
     def settings(self, model: str, mode: str) -> Settings:
         return Settings(
@@ -97,10 +103,13 @@ class BenchConfig:
             max_attempts=self.max_attempts,
             max_output_tokens=self.max_output_tokens,
             mode=mode,
+            unload_after_request=model in self.unload_models,
         )
 
     def record(self) -> dict[str, Any]:
+        """The settings a resume must keep: everything but ``unload_models``."""
         data = asdict(self)
+        del data["unload_models"]
         data["samples"] = [path.name for path in self.samples]
         result: dict[str, Any] = json.loads(json.dumps(data))  # as config.json holds it
         return result
@@ -245,6 +254,11 @@ def summary_notes(config: BenchConfig) -> list[str]:
         f" up to {config.max_attempts} attempts per translation",
         "expression mode asks the model only for COMPUTE expressions and conditions"
         " that rules cannot write; a sample with none (04-stock) passes without a model call",
+        *(
+            [f"unloaded after every request (to stay within RAM): {', '.join(unloaded)}"]
+            if (unloaded := config.unload_models)
+            else []
+        ),
     ]
 
 
@@ -411,18 +425,31 @@ def _append(path: Path, data: dict[str, Any]) -> None:
 
 
 def _write_config(out: Path, config: BenchConfig, extra: dict[str, Any]) -> None:
-    """config.json: the first run writes it; a resume must use the same settings."""
+    """config.json: the first run writes it; a resume must use the same settings.
+
+    Only ``unload_models`` may change on a resume; the change is noted in
+    ``unload_changes`` with the number of translations already done.
+    """
     path = out / CONFIG_FILE
     settings = config.record()
-    if path.exists():
-        old = json.loads(path.read_text(encoding="utf-8"))
-        if {key: old.get(key) for key in settings} != settings:
-            raise BenchmarkError(
-                f"{path} was written with other settings; resume with the same ones"
-                " or start a new benchmark id"
-            )
+    unload = list(config.unload_models)
+    if not path.exists():
+        data = {**settings, "unload_models": unload, **extra}
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         return
-    path.write_text(json.dumps({**settings, **extra}, indent=2) + "\n", encoding="utf-8")
+    old = json.loads(path.read_text(encoding="utf-8"))
+    if {key: old.get(key) for key in settings} != settings:
+        raise BenchmarkError(
+            f"{path} was written with other settings; resume with the same ones"
+            " or start a new benchmark id"
+        )
+    if old.get("unload_models", []) != unload:
+        done = len(load_results(out / RESULTS_FILE)[0])
+        old.setdefault("unload_changes", []).append(
+            {"from_translation": done + 1, "unload_models": unload}
+        )
+        old["unload_models"] = unload
+        path.write_text(json.dumps(old, indent=2) + "\n", encoding="utf-8")
 
 
 def missing_models(wanted: Sequence[str], pulled: Sequence[str]) -> list[str]:

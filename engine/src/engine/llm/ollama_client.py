@@ -59,8 +59,14 @@ class OllamaClient:
         num_ctx: int = 8192,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         json_schema: dict[str, Any] | None = None,
+        unload: bool = False,
     ) -> Generation:
-        """One completion. ``json_schema`` makes Ollama answer with JSON in that shape."""
+        """One completion. ``json_schema`` makes Ollama answer with JSON in that shape.
+
+        ``unload`` asks Ollama to unload the model once it has answered, so the next
+        request starts a fresh model process (a workaround for a model that only
+        partly fits on the GPU and grows in RAM with every new prompt).
+        """
         payload: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
@@ -74,6 +80,8 @@ class OllamaClient:
         }
         if json_schema is not None:
             payload["format"] = json_schema
+        if unload:
+            payload["keep_alive"] = 0
         try:
             response = self._client.post("/api/generate", json=payload)
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:

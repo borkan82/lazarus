@@ -258,3 +258,27 @@ def test_runner_resumes_without_asking_again(tmp_path: Path) -> None:
             calls_for=models,
             work_root=tmp_path,
         )
+
+
+def test_unloaded_models_get_the_setting_and_may_change_on_resume(tmp_path: Path) -> None:
+    with pytest.raises(BenchmarkError, match="not among the models"):
+        config(unload_models=("other",))
+    first = config(models=("bad", "good"), runs=1)
+    assert not first.settings("bad", "program").unload_after_request
+    assert "unload_models" not in first.record()
+
+    models = FakeModels()
+    run_benchmark(
+        first, bench_id="u", sandbox=FakeSandbox(tmp_path), calls_for=models, work_root=tmp_path
+    )
+    resumed = config(models=("bad", "good"), runs=1, unload_models=("bad",))
+    assert resumed.settings("bad", "program").unload_after_request
+    assert not resumed.settings("good", "program").unload_after_request
+    run_benchmark(
+        resumed, bench_id="u", sandbox=FakeSandbox(tmp_path), calls_for=models, work_root=tmp_path
+    )
+    saved = json.loads((tmp_path / "bench-u" / CONFIG_FILE).read_text())
+    assert saved["unload_models"] == ["bad"]
+    assert saved["unload_changes"] == [{"from_translation": 3, "unload_models": ["bad"]}]
+    summary = (tmp_path / "bench-u" / SUMMARY_FILE).read_text()
+    assert "unloaded after every request (to stay within RAM): bad" in summary

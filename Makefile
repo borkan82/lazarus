@@ -8,6 +8,7 @@ MODE ?= expressions
 BENCH_MODELS ?= qwen2.5-coder:3b,qwen2.5-coder:1.5b,llama3.2:3b
 BENCH_MODES ?= paragraphs,expressions
 BENCH_RUNS ?= 3
+BENCH_UNLOAD ?= llama3.2:3b
 BENCH_ID ?=
 SAMPLES := $(sort $(notdir $(wildcard samples/[0-9]*)))
 ENGINE := uv run --project engine
@@ -80,4 +81,4 @@ format:
 	$(APP) vendor/bin/php-cs-fixer fix
 
 bench:         ## benchmark models: make bench [BENCH_MODELS=a,b] [BENCH_MODES=paragraphs,expressions] [BENCH_RUNS=3] [BENCH_ID=id to resume]
-	$(ENGINE) python engine/bench.py --models $(BENCH_MODELS) --modes $(BENCH_MODES) --runs $(BENCH_RUNS) $(if $(BENCH_ID),--id $(BENCH_ID))
+	$(ENGINE) python engine/bench.py --models $(BENCH_MODELS) --modes $(BENCH_MODES) --runs $(BENCH_RUNS) $(if $(BENCH_UNLOAD),--unload-models $(BENCH_UNLOAD)) $(if $(BENCH_ID),--id $(BENCH_ID))

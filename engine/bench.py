@@ -20,6 +20,7 @@ Exit codes: 0 = finished, 2 = could not run.
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import subprocess
 import sys
@@ -63,6 +64,8 @@ EXIT_DONE, EXIT_ERROR = 0, 2
 
 
 def main(argv: list[str] | None = None) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(line_buffering=True)  # progress shows up in a log file
     args = _parse_args(argv)
     try:
         return run(args)
@@ -99,6 +102,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--samples", type=_split, default=(), help="sample names (default: every sample)"
     )
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument(
+        "--unload-models",
+        type=_split,
+        default=(),
+        help="models Ollama unloads after every request (for a model that only partly"
+        " fits on the GPU and runs out of RAM otherwise)",
+    )
     parser.add_argument(
         "--id",
         default=datetime.now().strftime("%Y%m%d-%H%M%S"),
@@ -142,6 +152,7 @@ def run(args: argparse.Namespace) -> int:
         max_attempts=args.max_attempts,
         max_output_tokens=args.max_output_tokens,
         ollama_url=args.ollama_url,
+        unload_models=args.unload_models,
     )
     with OllamaClient(args.ollama_url) as client:
         pulled = client.models()
