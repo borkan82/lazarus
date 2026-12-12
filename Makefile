@@ -5,6 +5,10 @@ OLLAMA_MODEL ?= qwen2.5-coder:3b
 SAMPLE ?= 01-payroll
 TARGET ?= python
 MODE ?= expressions
+BENCH_MODELS ?= qwen2.5-coder:3b,qwen2.5-coder:1.5b,llama3.2:3b
+BENCH_MODES ?= paragraphs,expressions
+BENCH_RUNS ?= 3
+BENCH_ID ?=
 SAMPLES := $(sort $(notdir $(wildcard samples/[0-9]*)))
 ENGINE := uv run --project engine
 # PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
@@ -75,5 +79,5 @@ format:
 	cd engine && uv run ruff format . && uv run ruff check --fix .
 	$(APP) vendor/bin/php-cs-fixer fix
 
-bench:
-	@echo "The benchmark runner comes in Phase 4." && exit 1
+bench:         ## benchmark models: make bench [BENCH_MODELS=a,b] [BENCH_MODES=paragraphs,expressions] [BENCH_RUNS=3] [BENCH_ID=id to resume]
+	$(ENGINE) python engine/bench.py --models $(BENCH_MODELS) --modes $(BENCH_MODES) --runs $(BENCH_RUNS) $(if $(BENCH_ID),--id $(BENCH_ID))

@@ -371,14 +371,14 @@ the HTML form (`POST /projects/{id}/programs`, multipart).
 
 ## 8. Benchmark scoring (Phase 4)
 
-Per model × program × target:
+Per model × mode × sample × target × run (details: `docs/benchmark-method.md`):
 
 | Metric | Weight |
 |---|---|
 | Translation compiles / runs | 20% |
 | Test cases passed | 50% |
 | Repair attempts needed (fewer = better) | 15% |
-| Explanation quality (rubric or LLM-as-judge) | 15% |
+| Explanation passes the rule checks (complete, no invented names) | 15% |
 
 Also logged, not scored: tokens, duration, model size. These feed a "quality
 per second" view.
@@ -418,7 +418,7 @@ per second" view.
 - [x] `bin/import-samples.php` (`make import-samples`): the 5 samples as the "Demo samples" project, with their hand-checked expected output; safe to run again
 
 ### Phase 4: Benchmark
-- [ ] Multi-model runner
+- [x] Multi-model runner (`make bench`): models × modes × samples × targets × runs, resumable, results in `.work/bench-<id>/`
 - [ ] Score table and charts in the UI
 - [ ] Published benchmark results in the README
 
@@ -438,6 +438,7 @@ per second" view.
 | Phase 1 samples | Written for this repo (no licence question); `ACCEPT`/`DISPLAY` only |
 | Translated PHP style | Procedural, the same as Python: one function per paragraph, `global` data, `cobol_runtime.php` with `bcmath` strings |
 | Model | `qwen2.5-coder:3b`; the dev machine has 4 GB of VRAM |
+| First benchmark | `qwen2.5-coder:3b`, `qwen2.5-coder:1.5b`, `llama3.2:3b`; paragraph and expression mode; 3 runs; explanation scored by the rule checks |
 | UI | Vanilla JS (`fetch()` + polling), no htmx, no build step |
 | Job worker | Runs on the host with `uv`, so no container gets the Docker socket; PostgreSQL and Redis published on `127.0.0.1` |
 | Test cases of uploads | Inputs only; the reference output is GnuCOBOL's output for the original program |
@@ -446,6 +447,5 @@ per second" view.
 ### Open questions
 
 - File I/O: emulate COBOL fixed-width sequential files, or translate them to CSV/DB?
-- Which Ollama models go into the first benchmark?
 - Realistic, larger sample programs for the benchmark: source and licence?
 - Licence of this repo, and public or private?

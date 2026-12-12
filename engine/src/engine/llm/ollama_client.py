@@ -103,6 +103,10 @@ class OllamaClient:
 
     def models(self) -> list[str]:
         """The names of the models Ollama has pulled, sorted."""
+        return sorted(self.model_sizes())
+
+    def model_sizes(self) -> dict[str, int | None]:
+        """Pulled model name -> size on disk in bytes (None when Ollama does not say)."""
         try:
             response = self._client.get("/api/tags", timeout=10.0)
         except httpx.HTTPError as exc:
@@ -113,4 +117,8 @@ class OllamaClient:
         models = data.get("models") if isinstance(data, dict) else None
         if not isinstance(models, list):
             raise OllamaError("Ollama response has no 'models' list")
-        return sorted(str(m["name"]) for m in models if isinstance(m, dict) and "name" in m)
+        return {
+            str(m["name"]): m["size"] if isinstance(m.get("size"), int) else None
+            for m in models
+            if isinstance(m, dict) and "name" in m
+        }

@@ -15,7 +15,7 @@ Full design: `docs/architecture.md`. Read it before any change that touches arch
 
 ## Current phase
 
-**Phase 3 — Service + UI, finished.** Phase 4 (benchmark) starts only when I ask for it.
+**Phase 4 — Benchmark, in progress** (started 2026-12-12). Phase 3 (Service + UI) is finished.
 
 Phase 1 (CLI proof of concept) is closed on the tooling side and Phase 2 (verification + PHP target) is finished: `engine/poc.py` and `engine/explain.py` run the whole pipeline on the 5 samples, for Python and PHP, in paragraph mode. See `docs/architecture.md` for what each phase delivered.
 
@@ -28,6 +28,7 @@ Phase 3 delivered:
 4. `bin/import-samples.php` (`make import-samples`) loads the 5 samples into the "Demo samples" project, with their hand-checked expected output
 
 Decisions (still in force):
+- First benchmark (decided 2026-12-12): `qwen2.5-coder:3b`, `qwen2.5-coder:1.5b` and `llama3.2:3b`, in paragraph and expression mode, 3 runs each, explanation scored by the rule checks (15 %). These two extra models are the only ones pulled for it.
 - Model: `qwen2.5-coder:3b` (`OLLAMA_MODEL`). The dev machine has a GTX 1650 Ti with 4 GB of VRAM and about 7 GB of RAM in WSL. Ollama in Docker runs on the GPU (`ollama ps` shows `100% GPU`); it needs a current Docker Desktop and WSL, since with Docker Desktop 4.30 `cuInit` failed and Ollama fell back to the CPU. Don't pull other models without asking.
 - Python comes from `uv` (WSL only has 3.8): `uv run --project engine ...`.
 - Samples use only `ACCEPT` and `DISPLAY` (no files), so the file I/O decision can wait.
@@ -45,7 +46,7 @@ Decisions (still in force):
 - Paragraph mode (`MODE=paragraphs`, the default until 2026-12-12): rules generate the whole program skeleton (variables, initial VALUEs, one setter per data item with its PIC, record helpers, level-88 helpers, `global` lists, paragraph fall-through) in `engine/src/engine/translate/skeleton*.py`, and the model writes only the paragraph bodies. A repair redoes only the paragraph that crashed, or all of them when the output is wrong. Whole-program mode stays available as `MODE=program`.
 - Expression mode (`MODE=expressions`, `translate/planner.py`) is the default since 2026-12-12, because it passes 9 of 10 against 5 of 10 and its rule-written part is proven on every case: rules write each paragraph whole (statements, blocks, loops, simple conditions), and the model answers one question per COMPUTE expression or non-simple condition, checked by rules (`translate/expression_checks.py`) before it goes in. A paragraph the planner cannot write falls back to paragraph mode. The Phase 4 benchmark should still run paragraph (and program) mode explicitly to measure COBOL translation by the model; in expression mode it would measure little more than expressions. Each translation records its mode.
 
-Do **not** build yet: the benchmark runner and the benchmark tables (Phase 4). Do not add them until I ask for Phase 4.
+Phase 4 so far: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results stay in `.work/bench-<id>/` (`results.jsonl`, `summary.md`). Not built yet: benchmark tables in PostgreSQL, the score table and charts in the UI, results in the README.
 
 Update this section when a phase is finished.
 
@@ -75,7 +76,7 @@ make up          # docker compose up -d: Ollama, PostgreSQL, Redis, web app on h
 make down
 make test        # pytest (engine) + phpunit (app, in the app container)
 make lint        # ruff + mypy (engine), php-cs-fixer + phpstan (app, in the app container)
-make bench       # run the benchmark (Phase 4+)
+make bench       # benchmark BENCH_MODELS x BENCH_MODES x samples x targets, BENCH_RUNS runs; BENCH_ID=... resumes
 
 # Phase 3
 make app-install                 # composer install, in the app container
@@ -158,7 +159,6 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 ## Open decisions (ask before assuming)
 
 - File I/O: emulate fixed-width sequential files, or translate them to CSV/DB?
-- Which Ollama models go into the first benchmark? (depends on local GPU/RAM)
 - Beyond our own small samples: where do realistic, larger programs come from (for the benchmark), and what licence do they have?
 
 When one is decided, move it into the relevant section above and delete it from this list.

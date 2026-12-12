@@ -32,7 +32,7 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF"]
 strict = true
 python_version = "3.12"
 mypy_path = "src"
-files = ["src", "tests", "poc.py", "explain.py"]
+files = ["src", "tests", "poc.py", "explain.py", "bench.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
