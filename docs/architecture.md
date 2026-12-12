@@ -441,7 +441,7 @@ per second" view.
 ### Phase 4: Benchmark
 - [x] Multi-model runner (`make bench`): models × modes × samples × targets × runs, resumable, results in `.work/bench-<id>/`
 - [x] Score table and charts in the UI (`/benchmarks`): table, score bars per model and mode, heatmap of runs passed per sample and target, from PostgreSQL
-- [ ] Published benchmark results in the README
+- [x] Published benchmark results in the README (first benchmark, 2026-12-12; `llama3.2:3b` with one run)
 
 ### Phase 5: Polish
 - [ ] GitLab CI: lint, PHPUnit, pytest, nightly benchmark
