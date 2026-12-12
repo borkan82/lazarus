@@ -103,6 +103,7 @@ class GroupSummary:
     mean_score: float
     passed: int
     passes_per_run: tuple[int, ...]  # passed cells in run 1, 2, ...
+    done_per_run: tuple[int, ...]  # cells finished in run 1, 2, ... (less when stopped)
     pairs_per_run: int  # sample/target pairs in one run
     explanation_rate: float
     mean_output_tokens: float
@@ -114,8 +115,13 @@ class GroupSummary:
 
     @property
     def stable(self) -> bool:
-        """True when every run passed the same number of pairs."""
-        return len(set(self.passes_per_run)) <= 1
+        """True when every complete run passed the same number of pairs."""
+        complete = [
+            passed
+            for passed, done in zip(self.passes_per_run, self.done_per_run, strict=True)
+            if done == self.pairs_per_run
+        ]
+        return len(set(complete)) <= 1
 
 
 def summarise(cells: Iterable[CellResult]) -> list[GroupSummary]:
@@ -137,6 +143,7 @@ def summarise(cells: Iterable[CellResult]) -> list[GroupSummary]:
                 passes_per_run=tuple(
                     sum(cell.passed for cell in members if cell.run == run) for run in runs
                 ),
+                done_per_run=tuple(sum(cell.run == run for cell in members) for run in runs),
                 pairs_per_run=len(pairs),
                 explanation_rate=mean(1.0 if c.explanation_ok else 0.0 for c in members),
                 mean_output_tokens=mean(cell.output_tokens for cell in members),
@@ -174,7 +181,10 @@ def render_markdown(cells: Sequence[CellResult], *, title: str, notes: Sequence[
         "|---|---|---:|---:|---|---|---:|---:|---:|",
     ]
     for group in summarise(cells):
-        per_run = " / ".join(f"{n}/{group.pairs_per_run}" for n in group.passes_per_run)
+        per_run = " / ".join(
+            f"{passed}/{done}" if done == group.pairs_per_run else f"{passed}/{done} (unfinished)"
+            for passed, done in zip(group.passes_per_run, group.done_per_run, strict=True)
+        )
         lines.append(
             f"| {group.model} | {group.mode} | {group.mean_score:.1f} "
             f"| {group.passed}/{group.cells} | {per_run} | {'yes' if group.stable else 'no'} "

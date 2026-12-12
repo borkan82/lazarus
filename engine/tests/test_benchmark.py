@@ -21,6 +21,7 @@ from engine.benchmark.runner import (
     missing_models,
     model_slug,
     run_benchmark,
+    write_summary,
 )
 from engine.benchmark.scoring import (
     CellResult,
@@ -282,3 +283,33 @@ def test_unloaded_models_get_the_setting_and_may_change_on_resume(tmp_path: Path
     assert saved["unload_changes"] == [{"from_translation": 3, "unload_models": ["bad"]}]
     summary = (tmp_path / "bench-u" / SUMMARY_FILE).read_text()
     assert "unloaded after every request (to stay within RAM): bad" in summary
+
+
+def test_summary_of_a_stopped_benchmark_says_it_is_unfinished(tmp_path: Path) -> None:
+    run_benchmark(
+        config(models=("good",), runs=1),
+        bench_id="s",
+        sandbox=FakeSandbox(tmp_path),
+        calls_for=FakeModels(),
+        work_root=tmp_path,
+    )
+    out = tmp_path / "bench-s"
+    assert "unfinished" not in (out / SUMMARY_FILE).read_text()
+    saved = json.loads((out / CONFIG_FILE).read_text())
+    saved["runs"] = 3  # as if it had been stopped after run 1
+    (out / CONFIG_FILE).write_text(json.dumps(saved))
+    text = write_summary(out).read_text()
+    assert "**unfinished**: 1 of 3 translations" in text
+    assert "| good | program | 85.0 | 1/1 | 1/1 | yes |" in text
+
+
+def test_an_unfinished_run_is_shown_as_such_and_left_out_of_stability() -> None:
+    cells = [
+        cell(run=1, sample="a"),
+        cell(run=1, sample="b", passed=False, cases_passed=0, attempts_used=3),
+        cell(run=2, sample="a", passed=False, cases_passed=0, attempts_used=3),
+    ]
+    (group,) = summarise(cells)
+    assert (group.passes_per_run, group.done_per_run) == ((1, 0), (2, 1))
+    assert group.stable
+    assert "| 1/2 / 0/1 (unfinished) | yes |" in render_markdown(cells, title="T")

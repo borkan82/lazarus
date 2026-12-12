@@ -3,6 +3,7 @@
     python engine/bench.py --models qwen2.5-coder:3b,llama3.2:3b [--modes paragraphs,expressions]
                            [--runs 3] [--samples 01-payroll,...] [--targets python,php]
                            [--id ID]
+    python engine/bench.py --summary --id ID     (summary.md of a stopped benchmark)
 
 For every model, run and sample: one explanation (scored by the rule checks),
 then one translation per mode and target, each proven by the equivalence tests
@@ -27,6 +28,7 @@ import sys
 from datetime import datetime
 
 from engine.benchmark.runner import (
+    CONFIG_FILE,
     SUMMARY_FILE,
     BenchConfig,
     BenchmarkError,
@@ -35,6 +37,7 @@ from engine.benchmark.runner import (
     check_bench_id,
     missing_models,
     run_benchmark,
+    write_summary,
 )
 from engine.benchmark.scoring import CellResult, score
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
@@ -103,6 +106,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="only write summary.md of benchmark --id from its saved results (no model calls)",
+    )
+    parser.add_argument(
         "--unload-models",
         type=_split,
         default=(),
@@ -129,6 +137,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=int(os.environ.get("MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)),
     )
     args = parser.parse_args(argv)
+    if args.summary:
+        return args
     if not args.models:
         parser.error("give --models (or set BENCH_MODELS)")
     for mode in args.modes:
@@ -139,6 +149,14 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def run(args: argparse.Namespace) -> int:
     bench_id = check_bench_id(args.id)
+    if args.summary:
+        out = WORK_DIR / f"bench-{bench_id}"
+        if not (out / CONFIG_FILE).is_file():
+            raise BenchmarkError(f"no benchmark {bench_id} in {WORK_DIR}")
+        path = write_summary(out)
+        print(path.read_text(encoding="utf-8"))
+        print(path)
+        return EXIT_DONE
     names = args.samples or tuple(
         sorted(p.name for p in SAMPLES_DIR.iterdir() if (p / "program.cbl").is_file())
     )

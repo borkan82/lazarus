@@ -239,27 +239,52 @@ def run_benchmark(
                     if progress.on_cell is not None:
                         progress.on_cell(cell, number, total)
 
-    title = f"Benchmark {bench_id}"
-    notes = summary_notes(config)
-    (out / SUMMARY_FILE).write_text(render_markdown(cells, title=title, notes=notes), "utf-8")
+    write_summary(out, cells)
     return cells
 
 
-def summary_notes(config: BenchConfig) -> list[str]:
-    return [
-        f"models: {', '.join(config.models)}",
-        f"modes: {', '.join(config.modes)}; targets: {', '.join(config.targets)}",
-        f"samples: {', '.join(path.name for path in config.samples)}",
-        f"{config.runs} run(s); temperature 0, seed {config.seed},"
-        f" up to {config.max_attempts} attempts per translation",
+def write_summary(out: Path, cells: list[CellResult] | None = None) -> Path:
+    """summary.md from config.json and the results so far (also for a stopped run)."""
+    saved = json.loads((out / CONFIG_FILE).read_text(encoding="utf-8"))
+    if cells is None:
+        cells = load_results(out / RESULTS_FILE)[0]
+    notes = summary_notes(saved)
+    expected = (
+        len(saved["models"])
+        * len(saved["modes"])
+        * len(saved["samples"])
+        * len(saved["targets"])
+        * saved["runs"]
+    )
+    if len(cells) < expected:
+        notes.insert(
+            0,
+            f"**unfinished**: {len(cells)} of {expected} translations; a model with fewer"
+            " runs than the others is compared on what it finished",
+        )
+    title = f"Benchmark {out.name.removeprefix('bench-')}"
+    path = out / SUMMARY_FILE
+    path.write_text(render_markdown(cells, title=title, notes=notes), "utf-8")
+    return path
+
+
+def summary_notes(saved: dict[str, Any]) -> list[str]:
+    """The settings worth reading next to the table, from config.json."""
+    notes = [
+        f"models: {', '.join(saved['models'])}",
+        f"modes: {', '.join(saved['modes'])}; targets: {', '.join(saved['targets'])}",
+        f"samples: {', '.join(saved['samples'])}",
+        f"{saved['runs']} run(s); temperature 0, seed {saved['seed']},"
+        f" up to {saved['max_attempts']} attempts per translation",
         "expression mode asks the model only for COMPUTE expressions and conditions"
         " that rules cannot write; a sample with none (04-stock) passes without a model call",
-        *(
-            [f"unloaded after every request (to stay within RAM): {', '.join(unloaded)}"]
-            if (unloaded := config.unload_models)
-            else []
-        ),
     ]
+    if unloaded := saved.get("unload_models"):
+        note = f"unloaded after every request (to stay within RAM): {', '.join(unloaded)}"
+        for change in saved.get("unload_changes", []):
+            note += f"; from translation {change['from_translation']} on"
+        notes.append(note)
+    return notes
 
 
 def _prepare(
