@@ -2,7 +2,7 @@
     "name": "cobol-modernizer/app",
     "description": "Web UI and REST API of the COBOL modernization assistant",
     "type": "project",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.3",
         "ext-pdo": "*",

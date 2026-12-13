@@ -3,6 +3,7 @@ name = "engine"
 version = "0.1.0"
 description = "COBOL modernization engine: parse, translate, verify"
 requires-python = ">=3.12"
+license = "MIT"
 dependencies = [
     "fastapi>=0.115",
     "httpx>=0.27",

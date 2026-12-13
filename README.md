@@ -1,8 +1,14 @@
-<img width="1348" height="753" alt="image" src="https://github.com/user-attachments/assets/6b3e4cb5-bd29-45f8-910b-b630a6268b24" />
+<p align="center"><img src="app/public/assets/img/lazarus-mark.png" width="96" height="96" alt="Lazarus logo"></p>
 
-# COBOL Modernization Assistant
+<h1 align="center">Lazarus</h1>
+<p align="center"><b>COBOL modernization assistant</b>: explain, translate, prove.</p>
 
-> Working name: **cobol-modernizer**
+<p align="center">
+  <a href="https://github.com/borkan82/lazarus/actions/workflows/ci.yml"><img src="https://github.com/borkan82/lazarus/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+</p>
+
+![The project page: programs with their translation status, and the upload forms](docs/images/project-page.png)
 
 A self-hosted tool that takes legacy COBOL programs and:
 
@@ -55,6 +61,8 @@ a draft, not verified.
 
 ## Benchmark results
 
+![The benchmark page: score per model and mode, and runs passed per sample and target](docs/images/benchmark-page.png)
+
 First benchmark, 2026-12-12: three local models on the 5 samples (19 test
 cases), both targets, temperature 0, seed 42, up to 3 attempts per
 translation, on a GTX 1650 Ti with 4 GB of VRAM. Method and scoring:
@@ -93,7 +101,9 @@ every test case counts as translated.
 
 ## Quick start
 
-Requirements: Docker, `make`, [uv](https://docs.astral.sh/uv/).
+Requirements: Docker, `make`, [uv](https://docs.astral.sh/uv/). An NVIDIA GPU
+with 4 GB of VRAM runs `qwen2.5-coder:3b` comfortably; without one, Ollama runs
+on the CPU, slowly.
 
 ```bash
 cp .env.example .env
@@ -138,3 +148,24 @@ result) to `.work/<sample>/<target>/`. A benchmark writes `.work/bench-<id>/`
 | `docs/benchmark-method.md` | How the benchmark runs and scores |
 | `docs/type-mapping.md` | How COBOL `PIC` clauses map to Python types |
 | `CLAUDE.md` | Rules and conventions for working in this repo |
+
+## Models
+
+Lazarus does not ship any model. `make pull-model` downloads one through
+Ollama, and every model comes with its own licence, which you accept when you
+pull it. Read it before you use a model, especially for commercial work:
+the licences of the Qwen2.5-Coder and Llama 3.2 models used in the benchmark
+differ by model and size. Their terms are on each model's page in the
+[Ollama library](https://ollama.com/library).
+
+## Contributing
+
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first. This
+project follows a [Code of Conduct](CODE_OF_CONDUCT.md). To report a security
+problem, see [SECURITY.md](SECURITY.md); please do not open a public issue for
+one.
+
+## License
+
+[MIT](LICENSE). The sample programs in `samples/` were written for this
+repository and are under the same licence.

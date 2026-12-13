@@ -1,0 +1,30 @@
+# Weekly dependency updates, grouped into one pull request per ecosystem.
+# The Docker base images are left out on purpose: their tags pin versions this
+# project chose (PHP 8.3, Python 3.12, Debian bookworm, PostgreSQL 17), so a
+# change there is a decision, not a routine update. `make build` pulls their
+# security fixes within those versions.
+version: 2
+updates:
+  - package-ecosystem: composer
+    directory: /app
+    schedule:
+      interval: weekly
+    groups:
+      composer:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /engine
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
