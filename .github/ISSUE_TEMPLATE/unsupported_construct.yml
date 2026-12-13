@@ -1,0 +1,53 @@
+name: Unsupported COBOL construct
+description: Lazarus refused your program with "unsupported construct", and you need it supported.
+labels: ["unsupported-construct"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lazarus refuses what it cannot translate exactly, rather than guess.
+        These requests show which constructs matter most in real code, so they
+        decide what gets supported next. **Do not paste confidential code**:
+        a few lines that use the construct are enough.
+
+  - type: input
+    id: message
+    attributes:
+      label: The error message
+      placeholder: "unsupported construct: USAGE COMP (only USAGE DISPLAY and COMP-3 are supported so far)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: example
+    attributes:
+      label: A small example that uses it
+      render: cobol
+    validations:
+      required: true
+
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What should it do?
+      description: How the construct behaves in your compiler, if it is not obvious, and what GnuCOBOL prints for the example.
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How common is it in your code?
+      options:
+        - In almost every program
+        - In many programs
+        - In a few programs
+        - Just this one
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can contribute a sample program with hand-checked expected output (see CONTRIBUTING.md)
+        - label: I would like to implement it

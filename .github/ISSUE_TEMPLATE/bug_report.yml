@@ -1,0 +1,78 @@
+name: Bug report
+description: "Something went wrong: a wrong translation, a crash, or a page that misbehaves."
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! A bug in a translation is easiest to fix with a
+        small COBOL program that shows it. **Do not paste confidential code**:
+        cut it down to a few lines that still show the problem.
+        Security problems go through [private reporting](https://github.com/borkan82/lazarus/security/advisories/new), not here.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Translation to Python
+        - Translation to PHP
+        - Explanation
+        - Upload or parse check
+        - Web app (pages, jobs, export)
+        - Benchmark
+        - Setup (Docker, make, Ollama)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: The PHP translation prints 12.34 where GnuCOBOL prints 12.35.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cobol
+    attributes:
+      label: COBOL program
+      description: The smallest program that shows the problem, with any copybooks it COPYs.
+      render: cobol
+
+  - type: textarea
+    id: input
+    attributes:
+      label: Test input
+      description: The input file of the failing test case (one ACCEPT per line).
+      render: text
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or diff
+      description: What GnuCOBOL printed and what the translation printed (the diff from the program page is ideal), or the error message.
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: Lazarus version or commit
+      placeholder: v1.0.0, or the output of git rev-parse --short HEAD
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model and mode
+      description: OLLAMA_MODEL and MODE from your .env, if it is about a translation or an explanation.
+      placeholder: qwen2.5-coder:3b, expressions
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Docker version, GPU (or CPU only).
+      placeholder: Windows 11 + WSL 2, Docker Desktop 4.x, GTX 1650 Ti 4 GB
