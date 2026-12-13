@@ -510,7 +510,7 @@ per second" view.
 - [x] Score table and charts in the UI (`/benchmarks`): table, score bars per model and mode, heatmap of runs passed per sample and target, from PostgreSQL
 - [x] Published benchmark results in the README (first benchmark, 2026-12-12; `llama3.2:3b` with one run)
 
-### Phase 5: Polish, in progress
+### Phase 5: Polish, finished (the model gap stays open)
 - [x] CI on GitHub Actions (`.github/workflows/ci.yml`): `make lint` and `make test` on every push and pull request, against the real images, PostgreSQL and Redis; the benchmark stays manual, since it needs the GPU
 - [x] Copybooks: `COPY name.` resolved by rules (nested, case-insensitive), per-project copybooks in the web app (migration 003), sample `06-orders`
 - [x] `REDEFINES`: a second view of the same record characters, kept in step by the setters; sample `07-ledger` (variant records, a level-01 group over a group, a group over a number)

@@ -21,9 +21,10 @@ sandboxes, and the results are stored in PostgreSQL. See
 
 ## Status
 
-**Phase 5 (polish) is in progress**: CI runs on every push. Phase 4 (benchmark)
-is finished: the multi-model benchmark, its storage and its pages are done, and
-the first results are below.
+**Phase 5 (polish) is finished**, and with it the roadmap: CI runs on every
+push; copybooks, `REDEFINES` and `COMP-3` are supported; a project exports as a
+zip of its proven translations. The multi-model benchmark (Phase 4), its
+storage and its pages are done, and the first results are below.
 
 The web app at http://127.0.0.1:8080 takes a COBOL program with test inputs,
 queues explain and translate jobs for the worker (`make worker`) and shows
