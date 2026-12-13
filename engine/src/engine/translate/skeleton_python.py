@@ -70,17 +70,20 @@ def render(layout: Layout, bodies: Mapping[str, str] | None = None) -> Assembled
         "# Data items, with their initial VALUE",
     ]
     lines += [f"{f.ident} = {_initial(f)}  # {f.cobol}" for f in layout.fields]
-    records = [g for g in layout.groups if g.is_record]
-    if records:
+    if layout.records:
         lines += ["", "# The characters of each record, as COBOL stores them"]
-    for g in records:
-        lines += [f'{g.record_var} = "".join((', *[f"    {_part(f)}," for f in g.fields], "))"]
+    for r in layout.records:
+        lines += [f'{r.record_var} = "".join((', *[f"    {_part(f)}," for f in r.parts], "))"]
+    views = [f for f in layout.fields if f.view]
+    if views:
+        lines += ["", "# REDEFINES: these read the characters they share with an earlier item"]
+        lines += [_reread(f) for f in views]
     for f in layout.fields:
-        lines += ["", "", *_setter(f)]
+        lines += ["", "", *_setter(f, _others(layout, f.ident))]
         if f.kind is Kind.NUMERIC:
             lines += ["", "", f"def show_{f.ident}():", f"    return show({f.ident}, {_s(f.spec)})"]
     for g in layout.groups:
-        lines += ["", "", *_group(g), "", "", *_set_group(g)]
+        lines += ["", "", *_group(g), "", "", *_set_group(g, _others(layout, g.ident))]
     for name in layout.accepted:
         lines += ["", "", *_accept(layout, name)]
     for c in layout.conditions:
@@ -258,7 +261,18 @@ def _initial(f: Field) -> str:
             return f"text({_s(f.initial)}, {_s(f.spec)})"
 
 
-def _setter(f: Field) -> list[str]:
+def _others(layout: Layout, name: str) -> list[Field]:
+    """The fields a setter overwrites through a REDEFINES (none without one)."""
+    return [layout.field_named(other) for other in layout.overlaps.get(name, ())]
+
+
+def _reread(f: Field) -> str:
+    """Read a field again from its characters in the record."""
+    rec, end = f.record_var, f.offset + f.size
+    return f"{f.ident}, = unpack({rec}[{f.offset}:{end}], {_s(f.spec)})"
+
+
+def _setter(f: Field, others: list[Field]) -> list[str]:
     match f.kind:
         case Kind.NUMERIC:
             head = f"def set_{f.ident}(value, rounded=False):"
@@ -274,9 +288,10 @@ def _setter(f: Field) -> list[str]:
     rec, end = f.record_var, f.offset + f.size
     return [
         head,
-        f"    global {f.ident}, {rec}",
+        *wrap_names("    global ", [f.ident, rec, *(o.ident for o in others)]),
         f"    {f.ident} = {assign}",
         f"    {rec} = {rec}[:{f.offset}] + {_part(f)} + {rec}[{end}:]",
+        *(f"    {_reread(o)}" for o in others),
     ]
 
 
@@ -288,12 +303,13 @@ def _group(g: Group) -> list[str]:
     ]
 
 
-def _set_group(g: Group) -> list[str]:
+def _set_group(g: Group, others: list[Field]) -> list[str]:
     rec, end = g.record_var, g.start + g.size
+    names = [*(f.ident for f in g.members), rec, *(o.ident for o in others)]
     lines = [
         f"def set_{g.ident}(value):",
         f'    """MOVE into {g.cobol}: store the characters and split them into its fields."""',
-        *wrap_names("    global ", [*(f.ident for f in g.members), rec]),
+        *wrap_names("    global ", names),
         f"    value = text(value, {g.size})",
         f"    {rec} = {rec}[:{g.start}] + value + {rec}[{end}:]",
     ]
@@ -303,6 +319,7 @@ def _set_group(g: Group) -> list[str]:
             targets += ","
         specs = ", ".join(_s(f.spec) for f in g.fields)
         lines.append(f"    {targets} = unpack(value, {specs})")
+    lines += [f"    {_reread(o)}" for o in others]
     return lines
 
 

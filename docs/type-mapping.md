@@ -21,6 +21,7 @@ the code.
 | Group item | `01 WS-REC.` | its children | Displayed as the children's text joined at their exact sizes |
 | Level 88 | `88 END-OF-INPUT VALUE 'Y'.` | condition | True when the parent equals the value |
 | `OCCURS n` | `05 ROW OCCURS 3.` | `list` of n | Fixed size only |
+| `REDEFINES` | `05 SALE-BODY REDEFINES TRAN-BODY.` | its own type | The same characters as the item it redefines, read another way |
 
 Never `float`, for money or anything else.
 
@@ -70,6 +71,18 @@ splits them into the fields. So a record that held `END` followed by spaces
 still compares equal to `'END'`, although its numeric fields read the spaces as
 zero.
 
+`REDEFINES` uses the same record characters. A redefining item gets the
+record and offset of the item it redefines; a level-01 REDEFINES uses that
+item's record, and an elementary level-01 item that is redefined gets a record
+of its own. The first characters come from the first definition only, which is
+why a redefining item may not have a `VALUE`; the variables of a redefining
+item are first read from those characters. Every setter, and MOVE into a group,
+then reads again each other field whose characters it overwrote, so
+`set_ws_dd(1)` also changes `ws_date` when `WS-DATE-PARTS REDEFINES WS-DATE`.
+A numeric field that the other layout filled with non-digits reads as
+`InvalidNumeric`, which raises only when it is used. Programs without
+`REDEFINES` get exactly the code they got before.
+
 The skeleton also rejects, as "unsupported construct": `OCCURS`, VALUE on a
 group, `VALUE ALL` / `HIGH-VALUES` / `LOW-VALUES` / `QUOTE`, level 88 with more
 than one value or `THRU`, ACCEPT into a numeric item, `ACCEPT ... FROM`, and
@@ -83,7 +96,8 @@ These fail with `UnsupportedConstructError` ("unsupported construct: …"):
 - `USAGE` other than `DISPLAY`: `COMP`, `COMP-1` to `COMP-6`, `BINARY`, `PACKED-DECIMAL`, `INDEX`, `POINTER`, `NATIONAL`
 - `PICTURE` symbol `P` (decimal scaling)
 - Edited pictures with `CR`, `DB`, `*`, `B`, `0` or `/`, floating insertion (`$$$9`, `---9`), or `Z` after `9`
-- `REDEFINES`, `RENAMES` (level 66), `OCCURS ... DEPENDING ON / INDEXED BY / KEY`
+- `REDEFINES` larger than the item it redefines, with a `VALUE` inside it, with `OCCURS`, or as a FILLER at level 01
+- `RENAMES` (level 66), `OCCURS ... DEPENDING ON / INDEXED BY / KEY`
 - `JUSTIFIED`, `BLANK WHEN ZERO`, `SYNCHRONIZED`, `EXTERNAL`, `GLOBAL`, `BASED`
 - Continuation lines (`-` in column 7)
 - `COPY` in any form but `COPY name.` alone on its line: `COPY ... REPLACING`, `COPY ... OF` / `IN` a library, a literal name, COPY among other code (see "Copybooks" in `docs/architecture.md`)

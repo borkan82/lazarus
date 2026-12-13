@@ -83,5 +83,19 @@
       "PRICE-LINE": "set_ws_amount(mul($ord_qty, $ord_price));\nset_ws_count(add($ws_count, 1));\nset_ws_total(add($ws_total, $ws_amount));\nset_rpt_customer($ord_customer);\nset_rpt_amount($ws_amount);\nif (cmp($ws_amount, 1000) >= 0) {\n    set_rpt_flag('BIG');\n} else {\n    set_rpt_flag(' ');\n}\ndisplay(rpt_line());",
       "PRINT-TOTALS": "set_rpt_customer('COUNT');\nset_rpt_amount($ws_count);\nset_rpt_flag(' ');\ndisplay(rpt_line());\nset_rpt_customer('TOTAL');\nset_rpt_amount($ws_total);\ndisplay(rpt_line());"
     }
+  },
+  "07-ledger": {
+    "python": {
+      "MAIN-PARA": "read_line()\nwhile not end_of_input():\n    post_line()\n    read_line()\nprint_end()\nstop_run()",
+      "READ-LINE": "accept_tran_rec()\nif same(end_mark, \"END\"):\n    set_end_of_input()",
+      "POST-LINE": "if is_sale():\n    set_ws_amount(sale_qty * sale_price)\n    set_ws_balance(ws_balance + ws_amount)\n    set_out_label(\"SALE\")\n    set_out_amount(ws_amount)\n    set_out_note(\" \")\n    display(ws_out_line())\nelif is_refund():\n    set_ws_balance(ws_balance - refund_amt)\n    set_out_label(\"REFUND\")\n    set_out_amount(refund_amt)\n    set_out_note(refund_reason)\n    display(ws_out_line())\nelif is_date():\n    set_ws_date(tran_date)\n    display(\"DATE    \", show_ws_dd(), \"/\", show_ws_mm(), \"/\", show_ws_yyyy())\nelse:\n    display(\"SKIP    \", tran_type)",
+      "PRINT-END": "set_out_label(\"BALANCE\")\nset_out_amount(ws_balance)\nset_out_note(\" \")\ndisplay(ws_out_line())\nset_ws_dd(1)\ndisplay(\"FROM    \", show_ws_date())"
+    },
+    "php": {
+      "MAIN-PARA": "read_line();\nwhile (!end_of_input()) {\n    post_line();\n    read_line();\n}\nprint_end();\nstop_run();",
+      "READ-LINE": "accept_tran_rec();\nif (same($end_mark, 'END')) {\n    set_end_of_input();\n}",
+      "POST-LINE": "if (is_sale()) {\n    set_ws_amount(mul($sale_qty, $sale_price));\n    set_ws_balance(add($ws_balance, $ws_amount));\n    set_out_label('SALE');\n    set_out_amount($ws_amount);\n    set_out_note(' ');\n    display(ws_out_line());\n} elseif (is_refund()) {\n    set_ws_balance(sub($ws_balance, $refund_amt));\n    set_out_label('REFUND');\n    set_out_amount($refund_amt);\n    set_out_note($refund_reason);\n    display(ws_out_line());\n} elseif (is_date()) {\n    set_ws_date($tran_date);\n    display('DATE    ', show_ws_dd(), '/', show_ws_mm(), '/', show_ws_yyyy());\n} else {\n    display('SKIP    ', $tran_type);\n}",
+      "PRINT-END": "set_out_label('BALANCE');\nset_out_amount($ws_balance);\nset_out_note(' ');\ndisplay(ws_out_line());\nset_ws_dd(1);\ndisplay('FROM    ', show_ws_date());"
+    }
   }
 }

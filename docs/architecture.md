@@ -255,7 +255,8 @@ cobol-modernizer/
 │   ├── 03-invoice/ †
 │   ├── 04-stock/ †               # control break on the item code
 │   ├── 05-fxconv/ †              # currency conversion, ROUNDED ties of both signs
-│   └── 06-orders/ †              # record layouts from copybooks/ (COPY)
+│   ├── 06-orders/ †              # record layouts from copybooks/ (COPY)
+│   └── 07-ledger/ †              # variant records through REDEFINES
 │
 └── docs/
     ├── architecture.md †
@@ -328,7 +329,7 @@ Rules, not the LLM. The full table is in `docs/type-mapping.md`.
 | `OCCURS n` | `list` | `array` |
 | Level 88 | condition on the parent's value | condition on the parent's value |
 | `COMP`, `COMP-3`, `BINARY` | not supported yet: error | not supported yet: error |
-| `REDEFINES` | not supported yet: error | not supported yet: error |
+| `REDEFINES` | the same record characters, read another way | the same |
 
 > **Never** use float for money or decimals: `Decimal` in Python, `bcmath` in PHP.
 
@@ -474,7 +475,7 @@ per second" view.
 ### Phase 5: Polish, in progress
 - [x] CI on GitHub Actions (`.github/workflows/ci.yml`): `make lint` and `make test` on every push and pull request, against the real images, PostgreSQL and Redis; the benchmark stays manual, since it needs the GPU
 - [x] Copybooks: `COPY name.` resolved by rules (nested, case-insensitive), per-project copybooks in the web app (migration 003), sample `06-orders`
-- [ ] `REDEFINES` (a second view of the same characters)
+- [x] `REDEFINES`: a second view of the same record characters, kept in step by the setters; sample `07-ledger` (variant records, a level-01 group over a group, a group over a number)
 - [ ] `COMP-3` (values only; DISPLAY, MOVE or ACCEPT of a group holding one, and REDEFINES over one, stay unsupported)
 - [ ] Export a translated project as a zip
 

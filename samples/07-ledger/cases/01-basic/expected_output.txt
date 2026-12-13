@@ -1,0 +1,7 @@
+DATE    13/12/2026
+SALE            25.00           
+SALE         1,200.00           
+REFUND          50.00 DMG       
+SKIP    X
+BALANCE      1,175.00           
+FROM    20261201

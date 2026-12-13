@@ -1,0 +1,5 @@
+REFUND       1,234.56 RET       
+SALE             0.01           
+DATE    31/01/2025
+BALANCE -    1,234.55           
+FROM    20250101

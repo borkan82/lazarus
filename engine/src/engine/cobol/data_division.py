@@ -27,7 +27,6 @@ _UNSUPPORTED_WORDS: dict[str, tuple[str, str]] = {
     "COPY": ("COPY", "copybooks are resolved before this point (engine.cobol.copybooks)"),
     "REPLACE": ("REPLACE", "source text replacement is not built yet"),
     "EXEC": ("EXEC SQL / EXEC CICS", "embedded SQL and CICS are not supported"),
-    "REDEFINES": ("REDEFINES", "overlapping storage is not supported yet"),
     "RENAMES": ("RENAMES", "level-66 items are not supported yet"),
     "SELECT": ("file I/O (SELECT)", "file handling is not decided yet"),
     "FD": ("file I/O (FD)", "file handling is not decided yet"),
@@ -110,6 +109,7 @@ class DataItem:
     pic: PicType | None = None
     occurs: int | None = None
     value: str | None = None
+    redefines: str | None = None  # the name of the item whose characters this one shares
     children: list[DataItem] = field(default_factory=list)
 
     @property
@@ -125,11 +125,19 @@ class DataItem:
         """Size of one occurrence in bytes (DISPLAY usage)."""
         if self.pic is not None:
             return self.pic.size
-        return sum(child.size * (child.occurs or 1) for child in self.storage_children)
+        return sum(
+            child.size * (child.occurs or 1)
+            for child in self.storage_children
+            if child.redefines is None  # it shares the characters of an earlier child
+        )
 
     @property
     def storage_children(self) -> list[DataItem]:
         return [child for child in self.children if not child.is_condition]
+
+    def walk(self) -> list[DataItem]:
+        """This item and every item below it, in source order."""
+        return [self, *(item for child in self.children for item in child.walk())]
 
 
 def normalise_source(source: str) -> list[tuple[int, str]]:
@@ -227,6 +235,10 @@ def parse_data_division(tokens: list[Token]) -> list[DataItem]:
             raise PictureError(f"line {first.line}: expected a level number, got {first.text!r}")
         item = _parse_entry(sentence, section)
         _attach(item, roots, stack)
+    _check_redefines(roots)
+    for root in roots:
+        for item in root.walk():
+            _check_redefines(item.storage_children)
     return roots
 
 
@@ -273,6 +285,7 @@ def _parse_entry(words: list[Token], section: str) -> DataItem:
     sign: SignPosition | None = None
     occurs: int | None = None
     value: str | None = None
+    redefines: str | None = None
 
     def take(position: int) -> Token:
         if position >= len(words):
@@ -326,6 +339,16 @@ def _parse_entry(words: list[Token], section: str) -> DataItem:
                 ("TRAILING", False): SignPosition.TRAILING,
                 ("TRAILING", True): SignPosition.TRAILING_SEPARATE,
             }[(position, separate)]
+        elif word == "REDEFINES":
+            if index != 2:  # level, then a data name (FILLER written out), then REDEFINES
+                raise PictureError(
+                    f"line {level_token.line}: REDEFINES must come right after the data name"
+                )
+            target = take(index + 1)
+            if target.literal or target.text in _CLAUSE_WORDS:
+                raise PictureError(f"line {level_token.line}: REDEFINES needs a data name")
+            redefines = target.text
+            index += 2
         elif word == "OCCURS":
             count = take(index + 1).text
             if not count.isdigit():
@@ -343,8 +366,12 @@ def _parse_entry(words: list[Token], section: str) -> DataItem:
                 f"line {words[index].line}: unexpected word {word!r} in data description of {name}"
             )
 
-    item = DataItem(level, name, section, level_token.line, occurs=occurs, value=value)
+    item = DataItem(
+        level, name, section, level_token.line, occurs=occurs, value=value, redefines=redefines
+    )
     if level == 88:
+        if redefines is not None:
+            raise PictureError(f"line {level_token.line}: a level-88 item cannot REDEFINE")
         if value is None:
             raise PictureError(f"line {level_token.line}: level-88 item {name} needs a VALUE")
         return item
@@ -391,6 +418,42 @@ def _attach(item: DataItem, roots: list[DataItem], stack: list[DataItem]) -> Non
     stack.append(item)
 
 
+def _check_redefines(siblings: list[DataItem]) -> None:
+    """REDEFINES as the rules support it, among items at the same level of one parent.
+
+    The item must REDEFINE the item right before it (or the one an earlier
+    REDEFINES of it names), in the same section; it may not be larger, hold a
+    VALUE (its characters come from the first definition) or use OCCURS.
+    """
+    previous: DataItem | None = None
+    for item in siblings:
+        target = item.redefines
+        if target is not None:
+            where = f"{item.name}, line {item.line}"
+            if previous is None or target not in (previous.name, previous.redefines):
+                raise PictureError(
+                    f"line {item.line}: {item.name} REDEFINES {target}, which is not the item"
+                    " right before it at the same level"
+                )
+            original = next(s for s in siblings if s.name == target and s.redefines is None)
+            if original.section != item.section:
+                raise PictureError(f"line {item.line}: REDEFINES across sections")
+            if item.size > original.size:
+                raise UnsupportedConstructError(
+                    "REDEFINES larger than the item it redefines",
+                    f"{where}: {item.size} chars over {original.size}",
+                )
+            for inner in item.walk():
+                if inner.occurs is not None or original.occurs is not None:
+                    raise UnsupportedConstructError("REDEFINES with OCCURS", where)
+                if inner.value is not None and not inner.is_condition:
+                    raise UnsupportedConstructError(
+                        "VALUE in a REDEFINES item",
+                        f"{inner.name}, line {inner.line}: its characters come from {target}",
+                    )
+        previous = item
+
+
 def render_type_table(items: list[DataItem]) -> str:
     """Describe every data item, its position in its record and its fixed type."""
     lines: list[str] = []
@@ -416,13 +479,23 @@ def _render_item(item: DataItem, start: int, depth: int, lines: list[str]) -> No
         head += f' PIC "{item.pic.runtime_spec}": {item.pic.describe()}'
     else:
         head += f": group of {item.size} chars, displayed as its children joined"
-    if item.value is not None:
+    if item.redefines is not None:
+        head += (
+            f"; REDEFINES {item.redefines}: the same characters as {item.redefines},"
+            " read another way (a change through one name changes the other)"
+        )
+    elif item.value is not None:
         head += f"; initial VALUE {item.value}"
     elif item.pic is not None:
         head += "; no VALUE"
     lines.append(head)
     offset = start
+    starts: dict[str, int] = {}
     for child in item.children:
+        if child.redefines is not None:
+            _render_item(child, starts[child.redefines], depth + 1, lines)
+            continue
+        starts[child.name] = offset
         _render_item(child, offset, depth + 1, lines)
         if not child.is_condition:
             offset += child.size * (child.occurs or 1)

@@ -189,3 +189,59 @@ def test_api_listing_names_every_helper(renderer: object) -> None:
     ):
         assert name in listing
     assert '"S9(3) LEADING SEPARATE"' in listing or "'S9(3) LEADING SEPARATE'" in listing
+
+
+# --- REDEFINES -------------------------------------------------------------------
+
+
+def test_redefines_layout_shares_one_record() -> None:
+    layout = sample("07-ledger")
+    by_name = {f.cobol: f for f in layout.fields}
+    records = {r.ident: r for r in layout.records}
+    assert set(records) == {"tran_rec", "ws_date", "ws_out_line"}, "no record of its own"
+    assert [f.cobol for f in records["tran_rec"].parts] == ["TRAN-TYPE", "TRAN-BODY"]
+    assert [f.cobol for f in records["ws_date"].parts] == ["WS-DATE"]
+
+    sale = by_name["SALE-PRICE"]
+    assert (sale.record, sale.offset, sale.view) == ("tran_rec", 4, True)
+    end = by_name["END-MARK"]
+    assert (end.record, end.offset, end.view) == ("tran_rec", 0, True)
+    assert (by_name["WS-DD"].record, by_name["WS-DD"].offset) == ("ws_date", 6)
+    assert by_name["WS-DATE"].record == "ws_date" and not by_name["WS-DATE"].view
+    assert by_name["WS-EOF"].record == "", "an item nothing redefines stays standalone"
+
+    overlaps = layout.overlaps
+    assert overlaps["ws_dd"] == ("ws_date",)
+    assert overlaps["ws_date"] == ("ws_yyyy", "ws_mm", "ws_dd")
+    assert overlaps["tran_type"] == ("end_mark",)
+    assert set(overlaps["tran_body"]) >= {"sale_qty", "refund_amt", "tran_date", "end_mark"}
+    assert "tran_type" not in overlaps["sale_qty"]
+    group = {g.ident: g for g in layout.groups}
+    assert [f.cobol for f in group["tran_rec"].members] == ["TRAN-TYPE", "TRAN-BODY"]
+    assert "sale_qty" in overlaps["tran_rec"], "MOVE into the record re-reads every layout"
+
+
+def test_without_redefines_nothing_is_re_read() -> None:
+    assert sample("03-invoice").overlaps == {}
+    assert all(not f.view for f in sample("03-invoice").fields)
+
+
+def test_redefines_setters_re_read_what_they_overwrite() -> None:
+    layout = sample("07-ledger")
+    python = skeleton_python.render(layout).code
+    assert 'ws_yyyy, = unpack(_ws_date[0:4], "9(4)")' in python  # first value, from the record
+    assert (
+        "def set_ws_dd(value, rounded=False):\n"
+        "    global ws_dd, _ws_date, ws_date\n"
+        '    ws_dd = store(value, "99", rounded=rounded)\n'
+        '    _ws_date = _ws_date[:6] + raw(ws_dd, "99") + _ws_date[8:]\n'
+        '    ws_date, = unpack(_ws_date[0:8], "9(8)")\n'
+    ) in python
+    php = skeleton_php.render(layout).code
+    assert "    [$ws_date] = unpack_record(substr($_ws_date, 0, 8), '9(8)');\n}" in php
+
+
+def test_redefines_of_an_unsupported_kind_in_the_layout() -> None:
+    data = "01 A.\n   05 A1 PIC X(4).\n01 FILLER REDEFINES A.\n   05 F1 PIC X(4).\n"
+    with pytest.raises(UnsupportedConstructError, match="FILLER group or REDEFINES at level 01"):
+        layout_of(program(data))

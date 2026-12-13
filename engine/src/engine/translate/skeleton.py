@@ -14,7 +14,7 @@ This module holds the language-neutral layout. ``skeleton_python`` and
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -54,8 +54,9 @@ class Field:
     has_value: bool
     scale: int = 0  # decimal places (numeric and edited)
     signed: bool = False
-    record: str = ""  # ident of the top-level group it is stored in; "" when standalone
+    record: str = ""  # ident of the record it is stored in; "" when standalone
     offset: int = 0  # where its characters start in that record
+    view: bool = False  # inside a REDEFINES item: its first value is read from the record
 
     @property
     def filler(self) -> bool:
@@ -74,8 +75,10 @@ class Group:
     cobol: str
     ident: str
     size: int
-    fields: tuple[Field, ...]  # elementary descendants in storage order, FILLER included
-    record: str  # ident of the top-level group (itself when it is level 01)
+    # Elementary descendants in storage order, FILLER included; the items of a
+    # REDEFINES below it are left out (they share these characters).
+    fields: tuple[Field, ...]
+    record: str  # ident of the record (itself when it is level 01 and redefines nothing)
     start: int  # where its characters start in that record
 
     @property
@@ -100,6 +103,21 @@ class Condition:
 
 
 @dataclass(frozen=True)
+class Record:
+    """The characters of one level-01 item, held in one variable: a group, or an
+    elementary item that a REDEFINES shares. A REDEFINES at level 01 has none of
+    its own; it uses the record of the item it redefines."""
+
+    ident: str
+    size: int
+    parts: tuple[Field, ...]  # its first definition's fields: they give the first characters
+
+    @property
+    def record_var(self) -> str:
+        return record_var(self.ident)
+
+
+@dataclass(frozen=True)
 class Layout:
     program_id: str
     fields: tuple[Field, ...]  # every named elementary item, in source order
@@ -107,9 +125,16 @@ class Layout:
     conditions: tuple[Condition, ...]
     accepted: tuple[str, ...]  # idents of fields and groups that are ACCEPTed
     paragraphs: tuple[Paragraph, ...]
+    records: tuple[Record, ...] = ()
+    # REDEFINES: for the ident of a field or group, the idents of the other fields
+    # whose characters its setter overwrites, so it reads them again afterwards.
+    overlaps: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def function_of(self, paragraph: Paragraph) -> str:
         return ident(paragraph.name)
+
+    def field_named(self, name: str) -> Field:
+        return next(f for f in self.fields if f.ident == name)
 
 
 @dataclass
@@ -140,11 +165,25 @@ def build_layout(source: str, items: list[DataItem], paragraphs: list[Paragraph]
     fields: list[Field] = []
     groups: list[Group] = []
     conditions: list[Condition] = []
+    records: list[Record] = []
+    shared = {item.redefines for item in items if item.redefines is not None}
+    areas: dict[str, str] = {}  # level-01 name -> the record holding its characters
     for item in items:
-        if item.is_group and item.name == "FILLER":
-            raise UnsupportedConstructError("a FILLER group at level 01", f"line {item.line}")
-        record = ident(item.name) if item.is_group else ""
-        _collect(item, fields, groups, conditions, record, 0)
+        if item.name == "FILLER" and (item.is_group or item.redefines is not None):
+            raise UnsupportedConstructError(
+                "a FILLER group or REDEFINES at level 01", f"line {item.line}"
+            )
+        if item.redefines is not None:
+            record = areas[item.redefines]
+        elif item.is_group or item.name in shared:
+            record = ident(item.name)
+        else:
+            record = ""
+        areas[item.name] = record
+        view = item.redefines is not None
+        own = _collect(item, fields, groups, conditions, record, 0, view)
+        if record and not view:
+            records.append(Record(record, item.size, tuple(own)))
 
     tokens = tokenize(normalise_source(source))
     check_unsupported(tokens)
@@ -156,8 +195,38 @@ def build_layout(source: str, items: list[DataItem], paragraphs: list[Paragraph]
         conditions=tuple(conditions),
         accepted=accepted,
         paragraphs=tuple(paragraphs),
+        records=tuple(records),
+        overlaps=_overlaps(fields, groups),
     )
     return layout
+
+
+def _overlaps(fields: list[Field], groups: list[Group]) -> dict[str, tuple[str, ...]]:
+    """For each setter, the other named fields whose characters it overwrites.
+
+    Without REDEFINES a field overlaps no other, and a group only its own fields
+    (which its setter splits the characters into anyway): the map stays empty.
+    """
+    found: dict[str, tuple[str, ...]] = {}
+
+    def over(record: str, start: int, size: int, skip: set[str]) -> tuple[str, ...]:
+        return tuple(
+            f.ident
+            for f in fields
+            if f.record == record
+            and f.ident not in skip
+            and f.offset < start + size
+            and start < f.offset + f.size
+        )
+
+    for f in fields:
+        if f.record and (names := over(f.record, f.offset, f.size, {f.ident})):
+            found[f.ident] = names
+    for g in groups:
+        own = {f.ident for f in g.members}
+        if names := over(g.record, g.start, g.size, own):
+            found[g.ident] = names
+    return found
 
 
 def check_names(
@@ -194,11 +263,14 @@ def _collect(
     conditions: list[Condition],
     record: str,
     offset: int,
+    view: bool = False,
 ) -> list[Field]:
     """Add ``item`` and its descendants; return its elementary fields in storage order.
 
-    ``record`` is the top-level group the item is stored in ("" for a standalone
-    elementary item) and ``offset`` where the item starts in it.
+    ``record`` is the record the item is stored in ("" for a standalone
+    elementary item) and ``offset`` where the item starts in it. ``view`` marks
+    an item inside a REDEFINES. The fields of a REDEFINES child are added but
+    not returned: they share the characters of an earlier child.
     """
     if item.occurs is not None:
         raise UnsupportedConstructError(
@@ -211,18 +283,24 @@ def _collect(
             )
         own: list[Field] = []
         position = offset
+        starts: dict[str, int] = {}
         for child in item.children:
             if child.is_condition:
                 raise UnsupportedConstructError(
                     "level 88 on a group item", f"{child.name}, line {child.line}"
                 )
-            own += _collect(child, fields, groups, conditions, record, position)
+            if child.redefines is not None:
+                start = starts[child.redefines]
+                _collect(child, fields, groups, conditions, record, start, True)
+                continue
+            starts[child.name] = position
+            own += _collect(child, fields, groups, conditions, record, position, view)
             position += child.size
         if item.name != "FILLER":
             groups.append(Group(item.name, ident(item.name), item.size, tuple(own), record, offset))
         return own
 
-    made = _field(item, record, offset)
+    made = _field(item, record, offset, view)
     if not made.filler:
         fields.append(made)
     for child in item.children:  # only level-88 children are possible here
@@ -232,7 +310,7 @@ def _collect(
     return [made]
 
 
-def _field(item: DataItem, record: str, offset: int) -> Field:
+def _field(item: DataItem, record: str, offset: int, view: bool = False) -> Field:
     pic = item.pic
     assert pic is not None
     if pic.category is Category.NUMERIC:
@@ -255,6 +333,7 @@ def _field(item: DataItem, record: str, offset: int) -> Field:
         pic.signed,
         record,
         offset,
+        view,
     )
 
 
