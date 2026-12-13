@@ -11,6 +11,7 @@ use App\Http\Router;
 use App\Model\Project;
 use App\Repository\CopybookRepository;
 use App\Repository\ProgramRepository;
+use App\Repository\ResultRepository;
 use App\Service\CopybookService;
 use App\Service\EngineUnavailable;
 use App\Service\ExportService;
@@ -30,6 +31,7 @@ final readonly class ProjectController
         private CopybookRepository $copybookRepository,
         private CopybookService $copybooks,
         private ExportService $exports,
+        private ResultRepository $results,
     ) {
     }
 
@@ -123,6 +125,7 @@ final readonly class ProjectController
             'project' => $project,
             'programs' => $this->programRepository->forProject($project->id),
             'copybooks' => $this->copybookRepository->forProject($project->id),
+            'statuses' => $this->results->latestStatuses($project->id),
             'csrf' => $this->csrf->token(),
             'error' => $error,
             'copybookError' => $copybookError,
@@ -131,6 +134,7 @@ final readonly class ProjectController
             'copybookExtensions' => CopybookService::EXTENSIONS,
             'maxCases' => ProgramService::MAX_CASES,
             'maxCopybooks' => CopybookService::MAX_PER_PROJECT,
+            'scripts' => ['upload.js'],
         ]), $status);
     }
 }

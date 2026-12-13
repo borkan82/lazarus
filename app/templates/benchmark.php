@@ -27,8 +27,13 @@ foreach ($report->pairs as $pair) {
 }
 ?>
 <div id="benchmark" data-benchmark-id="<?= e((string) $run->id) ?>">
-<p class="crumbs"><a href="/benchmarks">Benchmarks</a> /</p>
-<h1>Benchmark <?= e($run->key) ?></h1>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/benchmarks">Benchmarks</a> <span aria-hidden="true">/</span> <span><?= e($run->key) ?></span></nav>
+<div class="page-head">
+    <div>
+        <h1>Benchmark <?= e($run->key) ?></h1>
+    </div>
+</div>
+<section class="card">
 <ul class="facts muted">
     <li>Models: <?= e(implode(', ', $run->models)) ?></li>
     <li>Modes: <?= e(implode(', ', $run->modes)) ?> · targets: <?= e(implode(', ', array_map(
@@ -46,14 +51,15 @@ foreach ($report->pairs as $pair) {
         · loaded <?= e($run->importedAt->format('Y-m-d H:i')) ?></li>
 </ul>
 <?php if (!$run->finished()) : ?>
-    <p class="notice" role="note"><span class="badge badge-warn">unfinished</span>
+    <p class="notice" role="note"><span class="badge badge-warn"><?= icon('clock') ?> unfinished</span>
         <?= e((string) $run->done) ?> of <?= e((string) $run->expected) ?> translations ran. A model with fewer runs
         than the others is compared on what it finished.</p>
 <?php endif ?>
 <p class="hint">Expression mode asks the model only for COMPUTE expressions and conditions that rules cannot write;
     a sample with none (04-stock) passes without a model call, for every model.</p>
+</section>
 
-<section>
+<section class="card">
     <h2>Score per model and mode</h2>
     <p class="hint">0 to 100, the mean over every sample, target and run: code runs 20 %, tests pass 50 %,
         few repairs 15 %, explanation passes the rule checks 15 %. Only “passed” means every case printed what
@@ -64,6 +70,7 @@ foreach ($report->pairs as $pair) {
     <?php if ($report->groups === []) : ?>
         <p class="muted">No scores loaded.</p>
     <?php else : ?>
+        <div class="scroll">
         <table class="table" id="score-table">
             <thead>
             <tr><th>Model</th><th>Mode</th><th class="num">Score</th><th class="num">Passed</th><th>Per run</th>
@@ -86,14 +93,15 @@ foreach ($report->pairs as $pair) {
             <?php endforeach ?>
             </tbody>
         </table>
+        </div>
         <p class="hint">Output tokens and seconds are means per translation (seconds include the sandbox runs).</p>
     <?php endif ?>
 </section>
 
 <?php if ($report->groups !== []) : ?>
-<section>
+<section class="card">
     <h2>Runs passed per sample and target</h2>
-    <p class="hint">Each cell: the runs in which every test case passed, of the runs done. Darker is more.</p>
+    <p class="hint">Each cell: the runs in which every test case passed, of the runs done. Brighter is more.</p>
     <ul class="legend" aria-label="Legend">
         <li><span class="swatch level-0"></span>none</li>
         <li><span class="swatch level-1"></span>under half</li>

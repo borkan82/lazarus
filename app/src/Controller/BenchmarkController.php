@@ -24,6 +24,7 @@ final readonly class BenchmarkController
         return Response::html($this->view->render('benchmarks', [
             'title' => 'Benchmarks',
             'runs' => $this->benchmarks->all(),
+            'section' => 'benchmarks',
         ]));
     }
 
@@ -41,6 +42,7 @@ final readonly class BenchmarkController
             'report' => BenchmarkReport::build($run, $this->benchmarks->scores($run->id)),
             'scripts' => ['benchmark.js'],
             'wide' => true,
+            'section' => 'benchmarks',
         ]));
     }
 

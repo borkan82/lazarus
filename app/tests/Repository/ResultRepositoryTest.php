@@ -15,6 +15,7 @@ use PDO;
 final class ResultRepositoryTest extends DatabaseTestCase
 {
     private ResultRepository $results;
+    private int $projectId;
     private int $programId;
 
     protected function setUp(): void
@@ -22,6 +23,7 @@ final class ResultRepositoryTest extends DatabaseTestCase
         parent::setUp();
         $this->results = new ResultRepository($this->db);
         $project = (new ProjectRepository($this->db))->create('Demo');
+        $this->projectId = $project->id;
         $this->programId = (new ProgramRepository($this->db))->create($project->id, 'HELLO', Uploads::HELLO, [
             ['name' => 'b-case', 'input' => "B\n", 'expected' => null],
             ['name' => 'a-case', 'input' => "A\n", 'expected' => null],
@@ -95,6 +97,23 @@ final class ResultRepositoryTest extends DatabaseTestCase
         self::assertNotNull($first);
         self::assertNull($first->code);
         self::assertSame([], $first->runs);
+    }
+
+    public function testLatestStatusPerProgramAndTarget(): void
+    {
+        $projectId = $this->projectId;
+        self::assertSame([], $this->results->latestStatuses($projectId), 'nothing translated yet');
+
+        $this->translation('python', 'passed', null);
+        $this->translation('python', 'failed', null);
+        $this->translation('php', 'failed', null);
+        $this->translation('php', 'passed', null);
+
+        self::assertSame(
+            [$this->programId => ['php' => 'passed', 'python' => 'failed']],
+            $this->results->latestStatuses($projectId),
+        );
+        self::assertSame([], $this->results->latestStatuses($projectId + 1), 'another project');
     }
 
     private function translation(string $target, string $status, ?string $code): int

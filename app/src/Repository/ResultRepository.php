@@ -68,6 +68,28 @@ final readonly class ResultRepository
         return $id === false ? null : $this->translation((int) $id);
     }
 
+    /**
+     * The status of the newest translation per program and target, for every
+     * program of a project; a program or target never translated is absent.
+     *
+     * @return array<int, array<string, string>> program id => target => 'passed' or 'failed'
+     */
+    public function latestStatuses(int $projectId): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT DISTINCT ON (t.program_id, t.target) t.program_id, t.target, t.status'
+            . ' FROM translation t JOIN program p ON p.id = t.program_id'
+            . ' WHERE p.project_id = :project ORDER BY t.program_id, t.target, t.id DESC'
+        );
+        $statement->execute(['project' => $projectId]);
+        $statuses = [];
+        foreach ($statement->fetchAll() as $row) {
+            $statuses[(int) $row['program_id']][(string) $row['target']] = (string) $row['status'];
+        }
+
+        return $statuses;
+    }
+
     public function translation(int $id): ?Translation
     {
         $statement = $this->db->pdo()->prepare(

@@ -68,6 +68,7 @@ final class Application
             $copybookRepository,
             $copybooks,
             new ExportService($programRepository, $copybookRepository, $resultRepository, $engine),
+            $resultRepository,
         );
         $program = new ProgramController(
             $view,

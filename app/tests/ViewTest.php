@@ -31,7 +31,7 @@ final class ViewTest extends TestCase
         self::assertStringNotContainsString('<script>', $html);
         self::assertStringNotContainsString('<b>bad', $html);
         self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
-        self::assertStringContainsString('<title>&lt;Projects&gt; · COBOL modernizer</title>', $html);
+        self::assertStringContainsString('<title>&lt;Projects&gt; · Lazarus</title>', $html);
         self::assertStringContainsString('value="tok&quot;en"', $html);
         self::assertStringContainsString('value="&quot;x&quot;"', $html);
     }
