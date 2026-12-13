@@ -25,12 +25,15 @@ from engine.llm.ollama_client import DEFAULT_URL, OllamaClient, OllamaError
 from engine.pipeline import TARGETS, analyse
 
 MAX_SOURCE_BYTES = 256 * 1024
+MAX_COPYBOOKS = 64
 
 app = FastAPI(title="COBOL modernizer engine", version="0.1.0", docs_url=None, redoc_url=None)
 
 
 class ParseRequest(BaseModel):
     source: str = Field(max_length=MAX_SOURCE_BYTES)
+    # The copybooks of the program's project: name -> text.
+    copybooks: dict[str, str] = Field(default_factory=dict, max_length=MAX_COPYBOOKS)
 
 
 class ParseResult(BaseModel):
@@ -40,6 +43,7 @@ class ParseResult(BaseModel):
     paragraphs: list[str] = []
     data_items: int = 0
     lines: int = 0
+    copybooks: list[str] = []  # the copybooks the program COPYs, as it names them
 
 
 @app.get("/health")
@@ -69,10 +73,12 @@ def parse(request: ParseRequest) -> ParseResult:
     lines = len(source.splitlines())
     if not source.strip():
         return ParseResult(supported=False, error="the source is empty", lines=lines)
+    if any(len(text) > MAX_SOURCE_BYTES for text in request.copybooks.values()):
+        return ParseResult(supported=False, error="a copybook is too large", lines=lines)
     try:
         analysis = None
         for target in TARGETS.values():
-            analysis = analyse(source, target=target, with_layout=True)
+            analysis = analyse(source, copybooks=request.copybooks, target=target, with_layout=True)
     except (UnsupportedConstructError, PictureError) as exc:
         return ParseResult(supported=False, error=str(exc), lines=lines)
     assert analysis is not None and analysis.layout is not None
@@ -82,4 +88,5 @@ def parse(request: ParseRequest) -> ParseResult:
         paragraphs=[p.name for p in analysis.paragraphs],
         data_items=len(analysis.layout.fields),
         lines=lines,
+        copybooks=list(analysis.copybooks_sha256),
     )

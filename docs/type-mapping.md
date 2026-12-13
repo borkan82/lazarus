@@ -86,7 +86,8 @@ These fail with `UnsupportedConstructError` ("unsupported construct: …"):
 - `REDEFINES`, `RENAMES` (level 66), `OCCURS ... DEPENDING ON / INDEXED BY / KEY`
 - `JUSTIFIED`, `BLANK WHEN ZERO`, `SYNCHRONIZED`, `EXTERNAL`, `GLOBAL`, `BASED`
 - Continuation lines (`-` in column 7)
-- Reserved words in the program: `COPY`, `REPLACE`, `EXEC`, file I/O (`SELECT`, `FD`, `OPEN`, `READ`, `WRITE`, …), `SORT`/`MERGE`, `GO TO`, `ALTER`, `CALL`, `CANCEL`, `ENTRY`, report writer
+- `COPY` in any form but `COPY name.` alone on its line: `COPY ... REPLACING`, `COPY ... OF` / `IN` a library, a literal name, COPY among other code (see "Copybooks" in `docs/architecture.md`)
+- Reserved words in the program: `REPLACE`, `EXEC`, file I/O (`SELECT`, `FD`, `OPEN`, `READ`, `WRITE`, …), `SORT`/`MERGE`, `GO TO`, `ALTER`, `CALL`, `CANCEL`, `ENTRY`, report writer
 
 ## PHP target (Phase 2)
 

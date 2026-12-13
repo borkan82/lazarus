@@ -8,6 +8,7 @@ import pytest
 from engine.cobol.data_division import read_program
 from engine.cobol.procedure import read_paragraphs
 from engine.llm.prompts import load_prompt
+from engine.pipeline import sample_text
 from engine.translate import skeleton_php, skeleton_python
 from engine.translate.body_checks import blank_literals, php_problems, python_problems
 from engine.translate.skeleton import Layout, build_layout
@@ -18,7 +19,7 @@ BODIES = json.loads((Path(__file__).parent / "skeleton_bodies.json").read_text()
 
 
 def sample(name: str) -> Layout:
-    source = (SAMPLES / name / "program.cbl").read_text()
+    source = sample_text(SAMPLES / name)
     return build_layout(source, read_program(source), read_paragraphs(source))
 
 

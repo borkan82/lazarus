@@ -7,6 +7,7 @@ import pytest
 from engine.cobol.data_division import read_program
 from engine.cobol.datatypes import UnsupportedConstructError
 from engine.cobol.procedure import read_paragraphs
+from engine.pipeline import sample_text
 from engine.translate import skeleton_php, skeleton_python
 from engine.translate.skeleton import Assembled, Kind, Layout, build_layout
 
@@ -18,7 +19,7 @@ def layout_of(source: str) -> Layout:
 
 
 def sample(name: str) -> Layout:
-    return layout_of((SAMPLES / name / "program.cbl").read_text())
+    return layout_of(sample_text(SAMPLES / name))
 
 
 def program(data: str, procedure: str = "MAIN-PARA.\n    STOP RUN.\n") -> str:

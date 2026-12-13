@@ -15,6 +15,7 @@ from engine.cobol.statements import (
     split_statements,
     words_of,
 )
+from engine.pipeline import sample_text
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 
@@ -104,7 +105,7 @@ def test_a_data_name_starting_with_end_is_just_a_name() -> None:
 
 @pytest.mark.parametrize("sample", sorted(p.name for p in SAMPLES.iterdir() if p.is_dir()))
 def test_every_sample_paragraph_is_structured(sample: str) -> None:
-    source = (SAMPLES / sample / "program.cbl").read_text()
+    source = sample_text(SAMPLES / sample)
     paragraphs = read_paragraphs(source)
     names = frozenset(p.name for p in paragraphs)
     for paragraph in paragraphs:

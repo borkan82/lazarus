@@ -6,12 +6,13 @@ declare(strict_types=1);
  * Loads the repo's samples into the "Demo samples" project:
  * php bin/import-samples.php [SAMPLES_DIR] (default /samples).
  * make import-samples runs it in a one-off app container with samples/
- * mounted read-only at /samples. Safe to run again: programs already in the
- * project are left alone.
+ * mounted read-only at /samples. Safe to run again: programs and copybooks
+ * already in the project are left alone.
  */
 
 use App\Config;
 use App\Database;
+use App\Repository\CopybookRepository;
 use App\Repository\ProgramRepository;
 use App\Repository\ProjectRepository;
 use App\Service\HttpEngineClient;
@@ -27,6 +28,7 @@ $db = new Database($config);
 $importer = new SampleImporter(
     new ProjectRepository($db),
     new ProgramRepository($db),
+    new CopybookRepository($db),
     new HttpEngineClient($config->engineApiUrl),
 );
 

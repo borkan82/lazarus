@@ -49,7 +49,12 @@ Decisions (still in force):
 
 Phase 4 delivered: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). The UI shows them at `/benchmarks` (score table, score chart, heatmap of runs passed), read through `GET /api/benchmarks[/{id}]`. The first results are in the README (2026-12-12; `llama3.2:3b` has one run: it does not fit in 4 GB of VRAM, needs unloading per request to stay within RAM, and was too slow to finish).
 
-Phase 5 so far: CI on GitHub Actions (`.github/workflows/ci.yml`) runs `make lint` and `make test` on every push and pull request, with the sandbox, app and engine-api images built and PostgreSQL and Redis running; `REQUIRE_SERVICES=1` makes tests that need them fail instead of skip. Still to come, in an order to agree: copybooks with `REDEFINES` and `COMP-3`, and zip export.
+Phase 5 so far: CI on GitHub Actions (`.github/workflows/ci.yml`) runs `make lint` and `make test` on every push and pull request, with the sandbox, app and engine-api images built and PostgreSQL and Redis running; `REQUIRE_SERVICES=1` makes tests that need them fail instead of skip. Copybooks: `engine/src/engine/cobol/copybooks.py` pastes `COPY name.` into the program before the rules read it (see "Copybooks" in `docs/architecture.md`); other forms of COPY stay unsupported. Still to come, in this order: `REDEFINES`, then `COMP-3`, then zip export.
+
+Decisions for copybooks, `REDEFINES` and `COMP-3` (2026-12-13):
+- Copybooks belong to a project (table `copybook`, migration 003), uploaded on the project page; a name the project has is refused, never replaced, because stored programs were checked against it. Samples keep theirs in `samples/NN-name/copybooks/`.
+- GnuCOBOL compiles the original with `-I copybooks/`; the rules and prompts read the expanded text. A program without COPY stays byte-identical, so prompts of the other samples do not change.
+- `COMP-3` is supported for values only: records stay text, so DISPLAY, MOVE or ACCEPT of a group that holds a COMP-3 field, and REDEFINES over one, fail as unsupported constructs.
 
 Update this section when a phase is finished.
 

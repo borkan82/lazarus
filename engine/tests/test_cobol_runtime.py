@@ -18,6 +18,7 @@ import pytest
 
 from engine.cobol.data_division import read_program
 from engine.cobol.datatypes import Category, SignPosition, parse_pic
+from engine.pipeline import sample_text
 from engine.runtime import cobol_runtime as rt
 
 D = Decimal
@@ -187,7 +188,7 @@ def test_runtime_pic_agrees_with_datatypes(spec: str) -> None:
 
 @pytest.mark.parametrize("sample", ALL_SAMPLES)
 def test_runtime_accepts_every_spec_the_type_table_shows(sample: str) -> None:
-    source = (SAMPLES / sample / "program.cbl").read_text()
+    source = sample_text(SAMPLES / sample)
     stack = list(read_program(source))
     while stack:
         item = stack.pop()

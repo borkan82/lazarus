@@ -28,7 +28,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from engine.cobol.copybooks import Expanded, expand, load_library, work_files
 from engine.cobol.data_division import DataItem, read_program, render_type_table
+from engine.cobol.datatypes import PictureError, UnsupportedConstructError
 from engine.cobol.procedure import Paragraph, read_paragraphs
 from engine.explain.explainer import (
     Explanation,
@@ -189,9 +191,21 @@ class Workspace:
     def dir(self) -> Path:
         return self.root / self.key
 
-    def write_source(self, source: str) -> None:
+    def write_source(self, source: str, copybooks: Mapping[str, str] | None = None) -> None:
+        """Write ``program.cbl`` and, for GnuCOBOL's ``-I``, ``copybooks/`` (file -> text)."""
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "program.cbl").write_text(source, encoding="utf-8")
+        folder = self.dir / "copybooks"
+        if folder.is_dir():
+            shutil.rmtree(folder)
+        if copybooks:
+            folder.mkdir()
+            for file_name, text in copybooks.items():
+                (folder / file_name).write_text(text, encoding="utf-8")
+
+    def write_program(self, analysis: Analysis) -> None:
+        """The original program and the copybooks it uses, as GnuCOBOL compiles them."""
+        self.write_source(analysis.original, analysis.copybook_files)
 
     def fresh(self, folder: str) -> Path:
         """``<key>/<folder>/``, emptied of the files an earlier run left there."""
@@ -212,23 +226,63 @@ class Workspace:
 
 @dataclass(frozen=True)
 class Analysis:
-    source: str
+    source: str  # the program with its copybooks pasted in: what rules and prompts read
     items: list[DataItem]
     type_table: str
     paragraphs: list[Paragraph]
     layout: Layout | None  # paragraph mode only
+    expanded: Expanded | None = None  # the COPY resolution; None when built without one
+    given: str | None = None  # the program as given, when it differs from source
+
+    @property
+    def original(self) -> str:
+        """The program with its COPY statements: what GnuCOBOL compiles."""
+        return self.given if self.given is not None else self.source
+
+    @property
+    def copybook_files(self) -> dict[str, str]:
+        return work_files(self.expanded) if self.expanded is not None else {}
+
+    @property
+    def copybooks_sha256(self) -> dict[str, str]:
+        return self.expanded.sha256() if self.expanded is not None else {}
 
 
-def analyse(source: str, *, target: Target | None = None, with_layout: bool = False) -> Analysis:
-    """Read the COBOL by rules. Raises UnsupportedConstructError / PictureError."""
-    items = read_program(source)
-    paragraphs = read_paragraphs(source)
-    layout = None
-    if with_layout:
-        layout = build_layout(source, items, paragraphs)
-        if target is not None:
-            target.check_names(layout)
-    return Analysis(source, items, render_type_table(items), paragraphs, layout)
+def analyse(
+    source: str,
+    *,
+    copybooks: Mapping[str, str] | None = None,
+    target: Target | None = None,
+    with_layout: bool = False,
+) -> Analysis:
+    """Resolve COPY, then read the COBOL by rules.
+
+    ``copybooks`` maps copybook names to their text. Raises
+    UnsupportedConstructError / PictureError (CopybookError is one), with line
+    numbers of the program, or of the copybook the line came from.
+    """
+    expanded = expand(source, copybooks or {})
+    text = expanded.text
+    try:
+        items = read_program(text)
+        paragraphs = read_paragraphs(text)
+        layout = None
+        if with_layout:
+            layout = build_layout(text, items, paragraphs)
+            if target is not None:
+                target.check_names(layout)
+    except UnsupportedConstructError as exc:
+        if not expanded.copybooks:
+            raise
+        raise UnsupportedConstructError(
+            expanded.relocate(exc.construct), expanded.relocate(exc.detail)
+        ) from exc
+    except PictureError as exc:
+        if not expanded.copybooks:
+            raise
+        raise type(exc)(expanded.relocate(str(exc))) from exc
+    given = source if text != source else None
+    return Analysis(text, items, render_type_table(items), paragraphs, layout, expanded, given)
 
 
 # --- reference: the original COBOL -------------------------------------------
@@ -354,6 +408,7 @@ def translate(
     record: dict[str, Any] = {
         "sample": name,
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
+        **_copybook_record(analysis),
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "target": target.name,
         "mode": "manual" if manual_code is not None else settings.mode,
@@ -573,6 +628,7 @@ def explain(
         "sample": name,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "cobol_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
+        **_copybook_record(analysis),
         "paragraphs_found": [
             {"name": p.name, "line": p.line, "end_line": p.end_line, "performs": list(p.performs)}
             for p in paragraphs
@@ -628,6 +684,12 @@ def explain(
     return ExplanationOutcome(record, explanation, generation, folder)
 
 
+def _copybook_record(analysis: Analysis) -> dict[str, Any]:
+    """Name the copybooks a record used (its cobol_sha256 is of the expanded text)."""
+    used = analysis.copybooks_sha256
+    return {"copybooks_sha256": used} if used else {}
+
+
 # --- samples ------------------------------------------------------------------
 
 
@@ -648,6 +710,17 @@ def sample_inputs(sample_dir: Path) -> list[CaseInput]:
     if not inputs:
         raise SandboxError(f"no test cases in {sample_dir / 'cases'}")
     return inputs
+
+
+def sample_copybooks(sample_dir: Path) -> dict[str, str]:
+    """The copybooks of a sample, from ``copybooks/`` (none when the folder is missing)."""
+    return load_library(sample_dir / "copybooks")
+
+
+def sample_text(sample_dir: Path) -> str:
+    """A sample's program with its copybooks pasted in: the text the rules read."""
+    source = (sample_dir / "program.cbl").read_text(encoding="utf-8")
+    return expand(source, sample_copybooks(sample_dir)).text
 
 
 def sample_dir(path: str | Path) -> Path:

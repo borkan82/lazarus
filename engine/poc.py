@@ -62,6 +62,7 @@ from engine.pipeline import (
     ollama_generate,
     prompt_of,
     run_reference,
+    sample_copybooks,
     sample_dir,
     sample_inputs,
     translate,
@@ -153,7 +154,9 @@ def run(args: argparse.Namespace) -> int:
 
     _step(1, "Reading the COBOL and mapping PIC types")
     with_layout = args.mode in LAYOUT_MODES and args.translation is None
-    analysis = analyse(source, target=target, with_layout=with_layout)
+    analysis = analyse(
+        source, copybooks=sample_copybooks(directory), target=target, with_layout=with_layout
+    )
     print(_indent(analysis.type_table))
     layout = analysis.layout
     if layout is not None:
@@ -163,7 +166,7 @@ def run(args: argparse.Namespace) -> int:
         )
 
     workspace = Workspace(name)
-    workspace.write_source(source)
+    workspace.write_program(analysis)
     sandbox = Sandbox(REPO_ROOT)
     _step(2, f"Running the original COBOL in the gnucobol sandbox ({len(inputs)} cases)")
 

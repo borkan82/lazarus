@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Repository\CopybookRepository;
 use App\Repository\DuplicateName;
 use App\Repository\ProgramRepository;
 use App\Repository\ProjectRepository;
@@ -11,12 +12,15 @@ use App\Repository\ProjectRepository;
 /**
  * Loads the repo's samples (samples/NN-name/) into one demo project, with
  * their hand-checked expected output, so the worker checks the original
- * COBOL against it as well as the translation.
+ * COBOL against it as well as the translation. A sample's copybooks
+ * (samples/NN-name/copybooks/) become copybooks of the demo project.
  *
- * Every sample is read and checked by engine-api before anything is stored,
- * so a bad sample stores nothing. Running it again is safe: a program that
- * is already in the demo project is left alone, also when its source has
- * changed since (reported as such, never overwritten).
+ * Every sample is read and checked by engine-api, with its own copybooks,
+ * before anything is stored, so a bad sample stores nothing. Running it again
+ * is safe: a program or copybook that is already in the demo project is left
+ * alone, also when its source has changed since (a program is reported as
+ * such, never overwritten). Two samples whose copybooks share a name must
+ * have the same text, since the project holds one of each name.
  */
 final readonly class SampleImporter
 {
@@ -25,6 +29,7 @@ final readonly class SampleImporter
     public function __construct(
         private ProjectRepository $projects,
         private ProgramRepository $programs,
+        private CopybookRepository $copybooks,
         private EngineClient $engine,
     ) {
     }
@@ -36,10 +41,23 @@ final readonly class SampleImporter
     public function import(string $samplesDir): array
     {
         $samples = [];
+        $copybooks = [];
+        $from = [];
         foreach (self::sampleDirs($samplesDir) as $name => $dir) {
             $samples[$name] = $this->read($name, $dir);
+            foreach ($samples[$name][2] as $book => $text) {
+                $key = strtoupper((string) $book);
+                if (isset($copybooks[$key]) && $copybooks[$key][1] !== $text) {
+                    throw new ValidationError(
+                        "Samples {$from[$key]} and {$name} both have a copybook {$book}, with different text."
+                    );
+                }
+                $copybooks[$key] ??= [(string) $book, $text]; // the first sample's spelling
+                $from[$key] ??= $name;
+            }
         }
         $projectId = $this->projectId();
+        $this->storeCopybooks($projectId, $copybooks);
 
         $report = [];
         foreach ($samples as $name => [$source, $cases]) {
@@ -65,6 +83,29 @@ final readonly class SampleImporter
     public function project(): ?int
     {
         return $this->projects->findByName(self::PROJECT)?->id;
+    }
+
+    /** @param array<string, array{string, string}> $copybooks upper-case name => [name, text] */
+    private function storeCopybooks(int $projectId, array $copybooks): void
+    {
+        $present = [];
+        foreach (array_keys($this->copybooks->sources($projectId)) as $name) {
+            $present[strtoupper((string) $name)] = true;
+        }
+        $new = [];
+        foreach ($copybooks as $key => [$name, $text]) {
+            if (!isset($present[$key])) {
+                $new[$name] = $text;
+            }
+        }
+        if ($new === []) {
+            return;
+        }
+        try {
+            $this->copybooks->create($projectId, $new);
+        } catch (DuplicateName) {
+            // Stored by a concurrent run in the meantime; a second run fills any gap.
+        }
     }
 
     private function projectId(): int
@@ -110,9 +151,9 @@ final readonly class SampleImporter
     }
 
     /**
-     * The source and the test cases of one sample, checked like an upload.
+     * The source, the test cases and the copybooks of one sample, checked like an upload.
      *
-     * @return array{string, list<array{name: string, input: string, expected: string}>}
+     * @return array{string, list<array{name: string, input: string, expected: string}>, array<string, string>}
      * @throws ValidationError
      */
     private function read(string $name, string $dir): array
@@ -126,8 +167,9 @@ final readonly class SampleImporter
             throw new ValidationError("Sample {$name}: program.cbl must be UTF-8 text of at most "
                 . intdiv(ProgramService::MAX_SOURCE_BYTES, 1024) . ' KB.');
         }
+        $copybooks = self::copybooks($name, "{$dir}/copybooks");
         try {
-            $parsed = $this->engine->parse($source);
+            $parsed = $this->engine->parse($source, $copybooks);
         } catch (EngineUnavailable $error) {
             throw new ValidationError(
                 'Could not check the samples: ' . $error->getMessage() . ' Is engine-api running (make up)?'
@@ -158,7 +200,48 @@ final readonly class SampleImporter
         }
         usort($cases, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
 
-        return [$source, $cases];
+        return [$source, $cases, $copybooks];
+    }
+
+    /**
+     * A sample's copybooks/ folder (may be missing), checked like an upload.
+     *
+     * @return array<string, string> name => text
+     * @throws ValidationError
+     */
+    private static function copybooks(string $sample, string $dir): array
+    {
+        if (!is_dir($dir)) {
+            return [];
+        }
+        $copybooks = [];
+        $taken = [];
+        $entries = scandir($dir) ?: [];
+        sort($entries, SORT_STRING);
+        foreach ($entries as $entry) {
+            if (!is_file("{$dir}/{$entry}")) {
+                continue;
+            }
+            $what = "Sample {$sample}, copybooks/{$entry}";
+            try {
+                $name = CopybookService::name($entry);
+            } catch (ValidationError $error) {
+                throw new ValidationError("{$what}: " . $error->getMessage());
+            }
+            if (isset($taken[strtoupper($name)])) {
+                throw new ValidationError("{$what}: the sample has a copybook {$name} already.");
+            }
+            $taken[strtoupper($name)] = true;
+            $text = self::file("{$dir}/{$entry}", $what);
+            if (strlen($text) > CopybookService::MAX_BYTES || trim($text) === ''
+                || !mb_check_encoding($text, 'UTF-8') || str_contains($text, "\0")) {
+                throw new ValidationError("{$what} must be UTF-8 text of at most "
+                    . intdiv(CopybookService::MAX_BYTES, 1024) . ' KB.');
+            }
+            $copybooks[$name] = $text;
+        }
+
+        return $copybooks;
     }
 
     /** @throws ValidationError */

@@ -9,7 +9,9 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Http\Router;
 use App\Model\Project;
+use App\Repository\CopybookRepository;
 use App\Repository\ProgramRepository;
+use App\Service\CopybookService;
 use App\Service\ProgramService;
 use App\Service\ProjectService;
 use App\Service\ValidationError;
@@ -23,6 +25,8 @@ final readonly class ProjectController
         private ProjectService $projects,
         private ProgramRepository $programRepository,
         private ProgramService $programs,
+        private CopybookRepository $copybookRepository,
+        private CopybookService $copybooks,
     ) {
     }
 
@@ -57,6 +61,22 @@ final readonly class ProjectController
     }
 
     /** @param array<string, string> $params */
+    public function uploadCopybooks(Request $request, array $params): Response
+    {
+        $project = $this->project($params);
+        if ($project === null) {
+            return Router::error($request, 404, 'No such project');
+        }
+        try {
+            $this->copybooks->upload($project->id, $request->files('copybooks'));
+        } catch (ValidationError $error) {
+            return $this->page($project, status: 422, copybookError: $error->getMessage());
+        }
+
+        return Response::redirect("/projects/{$project->id}#copybooks");
+    }
+
+    /** @param array<string, string> $params */
     private function project(array $params): ?Project
     {
         $id = Ids::from($params);
@@ -64,17 +84,26 @@ final readonly class ProjectController
         return $id === null ? null : $this->projects->find($id);
     }
 
-    private function page(Project $project, ?string $error = null, string $name = '', int $status = 200): Response
-    {
+    private function page(
+        Project $project,
+        ?string $error = null,
+        string $name = '',
+        int $status = 200,
+        ?string $copybookError = null,
+    ): Response {
         return Response::html($this->view->render('project', [
             'title' => $project->name,
             'project' => $project,
             'programs' => $this->programRepository->forProject($project->id),
+            'copybooks' => $this->copybookRepository->forProject($project->id),
             'csrf' => $this->csrf->token(),
             'error' => $error,
+            'copybookError' => $copybookError,
             'name' => $name,
             'extensions' => ProgramService::EXTENSIONS,
+            'copybookExtensions' => CopybookService::EXTENSIONS,
             'maxCases' => ProgramService::MAX_CASES,
+            'maxCopybooks' => CopybookService::MAX_PER_PROJECT,
         ]), $status);
     }
 }

@@ -213,6 +213,55 @@ def test_an_unsupported_construct_fails_the_job_with_a_clear_message(
     assert asked == [], "nothing goes to the model"
 
 
+def test_the_copybooks_of_the_project_reach_the_job(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    source = (
+        (PAYROLL / "program.cbl")
+        .read_text()
+        .replace(
+            "       WORKING-STORAGE SECTION.\n",
+            "       WORKING-STORAGE SECTION.\n           COPY extra.\n",
+            1,
+        )
+    )
+    assert "COPY extra." in source
+    program = add_program(conn, source)
+    book = "       01  WS-EXTRA                PIC X(4).\n"
+    conn.execute(
+        "INSERT INTO copybook (project_id, name, source, source_sha256)"
+        " SELECT project_id, 'EXTRA', %s, repeat('0', 64) FROM program WHERE id = %s",
+        (book, program),
+    )
+    job = add_job(conn, program, "explain", None)
+    work, _, _ = runner(conn, tmp_path, "# GOOD")
+
+    assert work.run(job) == "done"
+    folder = tmp_path / f"job-{job}"
+    assert (folder / "program.cbl").read_text() == source
+    assert (folder / "copybooks" / "extra.cpy").read_text() == book  # as the COPY spells it
+
+
+def test_a_missing_copybook_fails_the_job_with_its_name(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    source = (
+        (PAYROLL / "program.cbl")
+        .read_text()
+        .replace(
+            "       WORKING-STORAGE SECTION.\n",
+            "       WORKING-STORAGE SECTION.\n           COPY NOWHERE.\n",
+            1,
+        )
+    )
+    job = add_job(conn, add_program(conn, source), "translate", "python")
+    work, _, asked = runner(conn, tmp_path, "# GOOD")
+
+    assert work.run(job) == "failed"
+    assert job_row(conn, job)[1].startswith("copybook NOWHERE not found (COPY at line ")
+    assert asked == []
+
+
 def test_cobol_that_does_not_match_its_hand_checked_output_fails_the_job(
     conn: psycopg.Connection[Any], tmp_path: Path
 ) -> None:

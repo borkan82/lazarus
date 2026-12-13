@@ -69,5 +69,19 @@
       "CONVERT-PAYMENT": "if (same($in_ccy, 'EUR')) {\n    set_ws_rate('1.0850');\n} elseif (same($in_ccy, 'GBP')) {\n    set_ws_rate('1.2700');\n} elseif (same($in_ccy, 'CHF')) {\n    set_ws_rate('1.1250');\n} elseif (same($in_ccy, 'JPY')) {\n    set_ws_rate('0.0067');\n} else {\n    set_ws_rate(0);\n}\nif (cmp($ws_rate, 0) === 0) {\n    set_ws_rejected(add($ws_rejected, 1));\n    set_rej_ccy($in_ccy);\n    display(ws_reject_line());\n} else {\n    set_ws_usd(mul($in_amount, $ws_rate), rounded: true);\n    if (cmp($ws_usd, 0) > 0) {\n        set_ws_fee(mul($ws_usd, '0.015'), rounded: true);\n    } else {\n        set_ws_fee(0);\n    }\n    set_ws_count(add($ws_count, 1));\n    set_ws_total_usd(add($ws_total_usd, $ws_usd));\n    set_ws_total_fees(add($ws_total_fees, $ws_fee));\n    set_out_ccy($in_ccy);\n    set_out_amount($in_amount);\n    set_out_rate($ws_rate);\n    set_out_usd($ws_usd);\n    set_out_fee($ws_fee);\n    display(ws_out_line());\n}",
       "PRINT-SUMMARY": "if (cmp($ws_count, 0) > 0) {\n    set_ws_average(div($ws_total_usd, $ws_count), rounded: true);\n}\nset_sum_label('CONVERTED');\nset_sum_amount($ws_total_usd);\ndisplay(ws_sum_line());\nset_sum_label('FEES');\nset_sum_amount($ws_total_fees);\ndisplay(ws_sum_line());\nset_sum_label('AVERAGE');\nset_sum_amount($ws_average);\ndisplay(ws_sum_line());\ndisplay('LINES: ', show_ws_count(), ' REJECTED: ', show_ws_rejected());"
     }
+  },
+  "06-orders": {
+    "python": {
+      "MAIN-PARA": "read_line()\nwhile not end_of_input():\n    price_line()\n    read_line()\nprint_totals()\nstop_run()",
+      "READ-LINE": "accept_ord_rec()\nif same(ord_customer, \"END\"):\n    set_end_of_input()",
+      "PRICE-LINE": "set_ws_amount(ord_qty * ord_price)\nset_ws_count(ws_count + 1)\nset_ws_total(ws_total + ws_amount)\nset_rpt_customer(ord_customer)\nset_rpt_amount(ws_amount)\nif ws_amount >= 1000:\n    set_rpt_flag(\"BIG\")\nelse:\n    set_rpt_flag(\" \")\ndisplay(rpt_line())",
+      "PRINT-TOTALS": "set_rpt_customer(\"COUNT\")\nset_rpt_amount(ws_count)\nset_rpt_flag(\" \")\ndisplay(rpt_line())\nset_rpt_customer(\"TOTAL\")\nset_rpt_amount(ws_total)\ndisplay(rpt_line())"
+    },
+    "php": {
+      "MAIN-PARA": "read_line();\nwhile (!end_of_input()) {\n    price_line();\n    read_line();\n}\nprint_totals();\nstop_run();",
+      "READ-LINE": "accept_ord_rec();\nif (same($ord_customer, 'END')) {\n    set_end_of_input();\n}",
+      "PRICE-LINE": "set_ws_amount(mul($ord_qty, $ord_price));\nset_ws_count(add($ws_count, 1));\nset_ws_total(add($ws_total, $ws_amount));\nset_rpt_customer($ord_customer);\nset_rpt_amount($ws_amount);\nif (cmp($ws_amount, 1000) >= 0) {\n    set_rpt_flag('BIG');\n} else {\n    set_rpt_flag(' ');\n}\ndisplay(rpt_line());",
+      "PRINT-TOTALS": "set_rpt_customer('COUNT');\nset_rpt_amount($ws_count);\nset_rpt_flag(' ');\ndisplay(rpt_line());\nset_rpt_customer('TOTAL');\nset_rpt_amount($ws_total);\ndisplay(rpt_line());"
+    }
   }
 }

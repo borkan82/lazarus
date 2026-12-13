@@ -11,6 +11,7 @@ from engine.cobol.data_division import (
     tokenize,
 )
 from engine.cobol.datatypes import PictureError, SignPosition, UnsupportedConstructError
+from engine.pipeline import sample_text
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 ALL_SAMPLES = sorted(p.name for p in SAMPLES.iterdir() if (p / "program.cbl").is_file())
@@ -103,7 +104,7 @@ def test_invoice_sample_sign_clause_and_condition() -> None:
 
 @pytest.mark.parametrize("sample", ALL_SAMPLES)
 def test_all_samples_are_supported(sample: str) -> None:
-    assert read_program((SAMPLES / sample / "program.cbl").read_text())
+    assert read_program(sample_text(SAMPLES / sample))
 
 
 def test_occurs() -> None:

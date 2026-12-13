@@ -38,6 +38,7 @@ from engine.pipeline import (
     analyse,
     explain,
     run_reference,
+    sample_copybooks,
     sample_inputs,
     translate,
 )
@@ -292,16 +293,17 @@ def _prepare(
 ) -> _Sample:
     """Read the sample, check every target can take it, run the original COBOL once."""
     source = (path / "program.cbl").read_text(encoding="utf-8")
+    copybooks = sample_copybooks(path)
     sample = _Sample(path.name, source, [])
     for target in config.targets:
         for mode in config.modes:
             layout = mode in LAYOUT_MODES
             if (target, layout) not in sample.analyses:
                 sample.analyses[(target, layout)] = analyse(
-                    source, target=TARGETS[target], with_layout=layout
+                    source, copybooks=copybooks, target=TARGETS[target], with_layout=layout
                 )
     workspace = Workspace(f"b{bench_id}-ref-{path.name}", work_root)
-    workspace.write_source(source)
+    workspace.write_program(next(iter(sample.analyses.values())))
     sample.cases = run_reference(sandbox, workspace, sample_inputs(path))
     return sample
 
@@ -340,7 +342,7 @@ def _translate(
     explanation_ok: bool,
 ) -> tuple[CellResult, dict[str, Any]]:
     settings = config.settings(model, mode)
-    workspace.write_source(sample.source)
+    workspace.write_program(next(iter(sample.analyses.values())))
     started = time.monotonic()
     base: dict[str, Any] = {
         "model": model,

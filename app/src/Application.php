@@ -15,10 +15,12 @@ use App\Http\Kernel;
 use App\Http\Router;
 use App\Http\Session;
 use App\Repository\BenchmarkRepository;
+use App\Repository\CopybookRepository;
 use App\Repository\JobRepository;
 use App\Repository\ProgramRepository;
 use App\Repository\ProjectRepository;
 use App\Repository\ResultRepository;
+use App\Service\CopybookService;
 use App\Service\EngineClient;
 use App\Service\JobQueue;
 use App\Service\JobService;
@@ -46,15 +48,25 @@ final class Application
 
         $projectRepository = new ProjectRepository($db);
         $programRepository = new ProgramRepository($db);
+        $copybookRepository = new CopybookRepository($db);
         $jobRepository = new JobRepository($db);
         $resultRepository = new ResultRepository($db);
 
         $projects = new ProjectService($projectRepository);
-        $programs = new ProgramService($programRepository, $engine);
+        $programs = new ProgramService($programRepository, $copybookRepository, $engine);
+        $copybooks = new CopybookService($copybookRepository);
         $jobs = new JobService($jobRepository, $queue, $log);
 
         $home = new HomeController($view, $csrf, $projects);
-        $project = new ProjectController($view, $csrf, $projects, $programRepository, $programs);
+        $project = new ProjectController(
+            $view,
+            $csrf,
+            $projects,
+            $programRepository,
+            $programs,
+            $copybookRepository,
+            $copybooks,
+        );
         $program = new ProgramController(
             $view,
             $csrf,
@@ -73,6 +85,7 @@ final class Application
         $router->post('/projects', $home->createProject(...));
         $router->get('/projects/{id}', $project->show(...));
         $router->post('/projects/{id}/programs', $project->upload(...));
+        $router->post('/projects/{id}/copybooks', $project->uploadCopybooks(...));
         $router->get('/programs/{id}', $program->show(...));
         $router->post('/programs/{id}/jobs', $program->queueJob(...));
         $router->get('/benchmarks', $benchmarks->index(...));

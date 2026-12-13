@@ -135,6 +135,31 @@ final class ApplicationTest extends DatabaseTestCase
         self::assertStringContainsString('value="&lt;my name&gt;"', $response->body);
     }
 
+    public function testCopybooksAreUploadedAndListedOnTheProjectPage(): void
+    {
+        $this->post('/projects', ['name' => 'Demo']);
+        $projectUrl = '/projects/' . (int) $this->scalar('SELECT id FROM project');
+
+        $upload = $this->kernel->handle(new Request('POST', $projectUrl . '/copybooks', body: ['_csrf' => $this->token], files: [
+            'copybooks' => [$this->uploads->file('CUST-REC.cpy', "       01  REC PIC X.\n")],
+        ]));
+        self::assertSame(303, $upload->status, $upload->body);
+        self::assertSame($projectUrl . '#copybooks', $upload->headers['Location']);
+        self::assertStringContainsString('<code>CUST-REC</code>', $this->get($projectUrl)->body);
+
+        $again = $this->kernel->handle(new Request('POST', $projectUrl . '/copybooks', body: ['_csrf' => $this->token], files: [
+            'copybooks' => [$this->uploads->file('cust-rec.cpy', "       01  REC PIC X.\n")],
+        ]));
+        self::assertSame(422, $again->status);
+        self::assertStringContainsString('already has a copybook named cust-rec', $again->body);
+
+        $noToken = $this->kernel->handle(new Request('POST', $projectUrl . '/copybooks', files: [
+            'copybooks' => [$this->uploads->file('OTHER.cpy', "       01  O PIC X.\n")],
+        ]));
+        self::assertSame(403, $noToken->status);
+        self::assertSame(404, $this->post('/projects/999/copybooks', [])->status);
+    }
+
     public function testAnUnknownTaskIsShownOnTheProgramPage(): void
     {
         $response = $this->post('/programs/' . $this->program() . '/jobs', ['task' => 'rm -rf']);

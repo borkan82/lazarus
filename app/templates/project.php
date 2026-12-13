@@ -5,13 +5,19 @@ declare(strict_types=1);
 /**
  * @var App\Model\Project $project
  * @var list<App\Model\Program> $programs
+ * @var list<App\Model\Copybook> $copybooks
  * @var string $csrf
  * @var string|null $error
+ * @var string|null $copybookError
  * @var string $name
  * @var list<string> $extensions
+ * @var list<string> $copybookExtensions
  * @var int $maxCases
+ * @var int $maxCopybooks
  */
-$accept = implode(',', array_map(static fn (string $ext): string => '.' . $ext, $extensions));
+$dotted = static fn (array $exts): array => array_map(static fn (string $ext): string => '.' . $ext, $exts);
+$accept = implode(',', $dotted($extensions));
+$copybookAccept = implode(',', $dotted($copybookExtensions));
 ?>
 <p class="crumbs"><a href="/">Projects</a> /</p>
 <h1><?= e($project->name) ?></h1>
@@ -57,4 +63,40 @@ $accept = implode(',', array_map(static fn (string $ext): string => '.' . $ext, 
         <p class="error" role="alert"><?= e($error) ?></p>
     <?php endif ?>
     <button type="submit">Upload</button>
+</form>
+
+<h2 id="copybooks">Copybooks</h2>
+<?php if ($copybooks === []) : ?>
+    <p class="muted">No copybooks. Upload the ones your programs COPY before the programs themselves.</p>
+<?php else : ?>
+    <table class="table">
+        <thead><tr><th>Copybook</th><th>Lines</th><th>Uploaded</th></tr></thead>
+        <tbody>
+        <?php foreach ($copybooks as $copybook) : ?>
+            <tr>
+                <td><code><?= e($copybook->name) ?></code></td>
+                <td class="num"><?= e((string) $copybook->loc) ?></td>
+                <td><?= e($copybook->createdAt->format('Y-m-d H:i')) ?></td>
+            </tr>
+        <?php endforeach ?>
+        </tbody>
+    </table>
+<?php endif ?>
+
+<form class="card" method="post" action="/projects/<?= e((string) $project->id) ?>/copybooks" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+    <h2>Upload copybooks</h2>
+
+    <label for="copybook-files">Copybook files</label>
+    <input id="copybook-files" name="copybooks[]" type="file" accept="<?= e($copybookAccept) ?>" multiple required>
+    <p class="hint">The file name is the name a program COPYs: <code>CUSTREC.cpy</code> answers
+        <code>COPY CUSTREC.</code> (in any case). <?= e(implode(', ', $dotted($copybookExtensions))) ?>,
+        at most 256 KB each and <?= e((string) $maxCopybooks) ?> per project. Every program in this
+        project can use them. Only the plain <code>COPY name.</code> is supported (no REPLACING),
+        and a copybook cannot be replaced once uploaded.</p>
+
+    <?php if ($copybookError !== null) : ?>
+        <p class="error" role="alert"><?= e($copybookError) ?></p>
+    <?php endif ?>
+    <button type="submit">Upload copybooks</button>
 </form>

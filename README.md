@@ -28,7 +28,8 @@ the first results are below.
 The web app at http://127.0.0.1:8080 takes a COBOL program with test inputs,
 queues explain and translate jobs for the worker (`make worker`) and shows
 COBOL, explanation, Python and PHP side by side with the result of every test
-case. `make import-samples` loads the 5 samples as a demo project, and
+case. Copybooks are uploaded per project, and programs COPY them by name.
+`make import-samples` loads the samples (with their copybooks) as a demo project, and
 `/benchmarks` shows the benchmark results.
 
 `engine/poc.py` translates one sample program to Python or PHP with a local
@@ -97,7 +98,7 @@ make up            # start Ollama, PostgreSQL, Redis and the web app
 make pull-model    # qwen2.5-coder:3b by default (OLLAMA_MODEL in .env)
 make app-install   # PHP dependencies (Composer runs in the app container)
 make migrate       # create the database tables
-make import-samples  # the 5 samples as the "Demo samples" project (safe to run again)
+make import-samples  # the samples as the "Demo samples" project (safe to run again)
 make worker        # in its own terminal: runs the jobs the web app queues
 # web app: http://127.0.0.1:8080
 

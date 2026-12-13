@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import psycopg
@@ -31,6 +31,7 @@ class Program:
     id: int
     name: str
     source: str
+    copybooks: dict[str, str] = field(default_factory=dict)  # of its project: name -> text
 
 
 def conninfo(env: Mapping[str, str] = os.environ) -> str:
@@ -72,11 +73,18 @@ class Store:
 
     def program(self, program_id: int) -> Program:
         with self.conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("SELECT id, name, source FROM program WHERE id = %s", (program_id,))
+            cur.execute(
+                "SELECT id, project_id, name, source FROM program WHERE id = %s", (program_id,)
+            )
             row = cur.fetchone()
-        if row is None:
-            raise LookupError(f"program {program_id} does not exist")
-        return Program(row["id"], row["name"], row["source"])
+            if row is None:
+                raise LookupError(f"program {program_id} does not exist")
+            cur.execute(
+                "SELECT name, source FROM copybook WHERE project_id = %s ORDER BY name",
+                (row["project_id"],),
+            )
+            copybooks = {book["name"]: book["source"] for book in cur.fetchall()}
+        return Program(row["id"], row["name"], row["source"], copybooks)
 
     def test_cases(self, program_id: int) -> dict[str, tuple[int, CaseInput]]:
         """name -> (test_case id, input) in name order."""

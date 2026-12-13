@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Service;
 
 use App\Database;
+use App\Repository\CopybookRepository;
 use App\Repository\ProgramRepository;
 use App\Repository\ProjectRepository;
 use App\Service\ParseResult;
@@ -30,6 +31,7 @@ final class SampleImporterTest extends DatabaseTestCase
         $this->importer = new SampleImporter(
             new ProjectRepository($this->db),
             new ProgramRepository($this->db),
+            new CopybookRepository($this->db),
             $this->engine,
         );
     }
@@ -101,6 +103,40 @@ final class SampleImporterTest extends DatabaseTestCase
         );
     }
 
+    public function testTheCopybooksOfTheSamplesGoToTheDemoProject(): void
+    {
+        $rec = "       01  REC PIC X.\n";
+        $this->sample('01-hello', ['01-basic' => ["X\n", "HELLO X\n"]], ['REC.cpy' => $rec]);
+        $this->sample('02-world', ['01-basic' => ["X\n", "HELLO X\n"]], ['rec.cpy' => $rec, 'TOTALS.cpy' => "T\n"]);
+        $this->sample('03-plain', ['01-basic' => ["X\n", "HELLO X\n"]]);
+
+        $this->importer->import($this->dir);
+
+        self::assertSame(
+            [['REC' => $rec], ['TOTALS' => "T\n", 'rec' => $rec], []],
+            $this->engine->copybooks,
+            'each sample is checked with its own copybooks',
+        );
+        $project = $this->importer->project();
+        self::assertNotNull($project);
+        $stored = new CopybookRepository($this->db);
+        self::assertSame(['REC' => $rec, 'TOTALS' => "T\n"], $stored->sources($project), 'one copybook per name');
+
+        $this->importer->import($this->dir);
+        self::assertSame(2, $this->scalar('SELECT count(*) FROM copybook'), 'running again adds nothing');
+    }
+
+    public function testSamplesMayNotDisagreeAboutACopybook(): void
+    {
+        $this->sample('01-hello', ['01-basic' => ["X\n", "HELLO X\n"]], ['REC.cpy' => "A\n"]);
+        $this->sample('02-world', ['01-basic' => ["X\n", "HELLO X\n"]], ['REC.cpy' => "B\n"]);
+        $this->assertRefused('Samples 01-hello and 02-world both have a copybook REC, with different text.');
+        self::assertSame(0, $this->scalar('SELECT count(*) FROM copybook'));
+
+        $this->sample('02-world', ['01-basic' => ["X\n", "HELLO X\n"]], ['REC.cpy' => "A\n", 'bad name.cpy' => "C\n"]);
+        $this->assertRefused('Sample 02-world, copybooks/bad name.cpy:');
+    }
+
     public function testAnUnsupportedSampleStoresNothing(): void
     {
         $this->sample('01-hello', ['01-basic' => ["X\n", "HELLO X\n"]]);
@@ -147,16 +183,25 @@ final class SampleImporterTest extends DatabaseTestCase
         self::assertSame(0, $this->scalar('SELECT count(*) FROM program'));
     }
 
-    /** @param array<string, array{string, string}> $cases name => [input, expected output] */
-    private function sample(string $name, array $cases): void
+    /**
+     * @param array<string, array{string, string}> $cases name => [input, expected output]
+     * @param array<string, string> $copybooks file name in copybooks/ => text
+     */
+    private function sample(string $name, array $cases, array $copybooks = []): void
     {
         $dir = "{$this->dir}/{$name}";
         @mkdir("{$dir}/cases", 0o777, true);
         file_put_contents("{$dir}/program.cbl", Uploads::HELLO);
         foreach ($cases as $case => [$input, $expected]) {
-            mkdir("{$dir}/cases/{$case}");
+            @mkdir("{$dir}/cases/{$case}");
             file_put_contents("{$dir}/cases/{$case}/input.txt", $input);
             file_put_contents("{$dir}/cases/{$case}/expected_output.txt", $expected);
+        }
+        if ($copybooks !== []) {
+            @mkdir("{$dir}/copybooks");
+            foreach ($copybooks as $file => $text) {
+                file_put_contents("{$dir}/copybooks/{$file}", $text);
+            }
         }
     }
 }

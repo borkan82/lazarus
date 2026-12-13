@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Service;
 
 use App\Model\Project;
+use App\Repository\CopybookRepository;
 use App\Repository\ProgramRepository;
 use App\Repository\ProjectRepository;
 use App\Service\ParseResult;
@@ -27,7 +28,7 @@ final class ProgramServiceTest extends DatabaseTestCase
         parent::setUp();
         $this->engine = new FakeEngine();
         $this->programs = new ProgramRepository($this->db);
-        $this->service = new ProgramService($this->programs, $this->engine);
+        $this->service = new ProgramService($this->programs, new CopybookRepository($this->db), $this->engine);
         $this->uploads = new Uploads();
         $this->project = (new ProjectRepository($this->db))->create('Demo');
     }
@@ -96,6 +97,21 @@ final class ProgramServiceTest extends DatabaseTestCase
         $many = array_map(fn (int $i) => $this->uploads->file("{$i}.txt", 'x'), range(1, 17));
         $this->assertRefused('At most 16 test inputs', $source(), $many);
         $this->assertRefused('"big.txt" is larger than 64 KB', $source(), [$this->uploads->file('big.txt', str_repeat('x', 65537))]);
+    }
+
+    public function testTheEngineReadsTheProgramWithTheCopybooksOfItsProject(): void
+    {
+        $copybooks = new CopybookRepository($this->db);
+        $copybooks->create($this->project->id, ['REC' => "       01  REC PIC X.\n"]);
+        $other = (new ProjectRepository($this->db))->create('Other');
+        $copybooks->create($other->id, ['ELSEWHERE' => "       01  E PIC X.\n"]);
+
+        $this->service->upload(
+            $this->project->id,
+            $this->uploads->file('hello.cbl', Uploads::HELLO),
+            [$this->uploads->file('a.txt', "A\n")],
+        );
+        self::assertSame([['REC' => "       01  REC PIC X.\n"]], $this->engine->copybooks, 'only its own project');
     }
 
     public function testAProgramThePipelineCannotHandleIsRefusedWithTheReason(): void

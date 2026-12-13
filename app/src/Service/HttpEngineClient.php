@@ -12,15 +12,17 @@ final readonly class HttpEngineClient implements EngineClient
     {
     }
 
-    public function parse(string $source): ParseResult
+    public function parse(string $source, array $copybooks = []): ParseResult
     {
         $curl = curl_init($this->baseUrl . '/parse');
         if ($curl === false) {
             throw new EngineUnavailable('Could not start an HTTP request to the engine API.');
         }
+        // An object even when empty: the engine expects a name => text map, never a list.
+        $request = ['source' => $source, 'copybooks' => (object) $copybooks];
         curl_setopt_array($curl, [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode(['source' => $source], JSON_THROW_ON_ERROR),
+            CURLOPT_POSTFIELDS => json_encode($request, JSON_THROW_ON_ERROR),
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 3,

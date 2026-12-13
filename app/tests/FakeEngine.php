@@ -13,6 +13,8 @@ final class FakeEngine implements EngineClient
 {
     /** @var list<string> */
     public array $parsed = [];
+    /** @var list<array<string, string>> the copybooks given with each parse */
+    public array $copybooks = [];
 
     public function __construct(
         public ?ParseResult $result = null,
@@ -20,12 +22,13 @@ final class FakeEngine implements EngineClient
     ) {
     }
 
-    public function parse(string $source): ParseResult
+    public function parse(string $source, array $copybooks = []): ParseResult
     {
         if ($this->down) {
             throw new EngineUnavailable('The engine API is not reachable (connection refused).');
         }
         $this->parsed[] = $source;
+        $this->copybooks[] = $copybooks;
 
         return $this->result ?? new ParseResult(true, programId: 'HELLO', paragraphs: ['MAIN-PARA']);
     }

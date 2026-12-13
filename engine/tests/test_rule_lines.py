@@ -7,6 +7,7 @@ import pytest
 
 from engine.cobol.data_division import Token, read_program
 from engine.cobol.procedure import read_paragraphs
+from engine.pipeline import sample_text
 from engine.translate import skeleton_php, skeleton_python
 from engine.translate.rule_lines import PHP, PYTHON, Outline, Syntax, condition, outline
 from engine.translate.skeleton import Layout, build_layout
@@ -194,7 +195,7 @@ def sample_cases() -> list[tuple[str, str]]:
 def test_hand_written_bodies_keep_every_rule_line(sample: str, target: str) -> None:
     """The bodies that pass every case in the sandbox (test_skeleton_sandbox.py) must
     pass the rule-line check too: the rule lines are the right translation."""
-    source = (SAMPLES / sample / "program.cbl").read_text()
+    source = sample_text(SAMPLES / sample)
     layout = layout_of(source)
     checked = 0
     for paragraph in layout.paragraphs:

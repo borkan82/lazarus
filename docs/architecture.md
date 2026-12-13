@@ -213,7 +213,7 @@ cobol-modernizer/
 │   │   │   ├── procedure.py †    # paragraphs and their PERFORMs
 │   │   │   ├── statements.py †   # statements of a paragraph, nested (no interpretation)
 │   │   │   ├── parser.py         # full statement parser (later)
-│   │   │   ├── copybooks.py      # COPY resolution
+│   │   │   ├── copybooks.py †    # COPY resolution
 │   │   │   └── chunker.py        # split to fit the model context
 │   │   ├── runtime/
 │   │   │   ├── cobol_runtime.py † # helpers the translated Python uses
@@ -254,7 +254,8 @@ cobol-modernizer/
 │   ├── 02-savings/ †
 │   ├── 03-invoice/ †
 │   ├── 04-stock/ †               # control break on the item code
-│   └── 05-fxconv/ †              # currency conversion, ROUNDED ties of both signs
+│   ├── 05-fxconv/ †              # currency conversion, ROUNDED ties of both signs
+│   └── 06-orders/ †              # record layouts from copybooks/ (COPY)
 │
 └── docs/
     ├── architecture.md †
@@ -288,6 +289,32 @@ Upload .cbl (+ copybooks)
 A translation counts as done **only** when its equivalence tests pass, never
 because of the LLM's own claim. Unsupported constructs fail with a clear
 "unsupported construct" error; they are never translated approximately.
+
+### Copybooks
+
+`engine/src/engine/cobol/copybooks.py` pastes each `COPY name.` into the
+program before anything else reads it. Copybooks may COPY other copybooks (at
+most 8 deep; a loop is refused). Names match without regard to case. A
+copybook that cannot be found fails with its name and the line of the COPY.
+Every other form (`REPLACING`, `OF` / `IN` a library, a literal name, COPY
+among other code on its line) is an unsupported construct.
+
+The rules, the prompts and the explanation checks read the expanded text, and
+error messages name the line of the program or of the copybook it came from. A
+program without COPY stays byte-identical, so its prompts and hashes do not
+change. GnuCOBOL instead compiles the original program with `-I copybooks/`,
+so the reference output is that of the real program, not of the expansion.
+Translation and explanation records add `copybooks_sha256` (name → SHA-256);
+their `cobol_sha256` is of the expanded text.
+
+Where copybooks come from: a sample's `copybooks/` folder (CLI, benchmark,
+`make import-samples`), or the copybooks of the program's project in the web
+app (table `copybook`). They are uploaded on the project page and are never
+replaced, because the programs already stored were checked against them. An
+upload's `POST /parse` gets the project's copybooks, so a program that COPYs
+a missing copybook is refused before it is stored. The worker writes the
+copybooks into `.work/job-<id>/copybooks/`, under the name each COPY spells
+(GnuCOBOL looks names up as written).
 
 ### Type mapping
 
@@ -348,10 +375,11 @@ benchmark_score(id, benchmark_run_id, model, mode, sample, target, run,
 A score names its sample (the folder under `samples/`), not a `program` row:
 the benchmark reads the samples from disk, not from the app's projects.
 
-Later (Phase 5):
+Copybooks (Phase 5, `003_copybook.sql`), shared by the programs of a project;
+a name is a COBOL word, unique in its project without regard to case:
 
 ```
-copybook       (id, project_id, name, source)
+copybook       (id, project_id, name, source, source_sha256, created_at)
 ```
 
 Schema changes only through plain SQL migrations in `app/migrations/`.
@@ -445,7 +473,9 @@ per second" view.
 
 ### Phase 5: Polish, in progress
 - [x] CI on GitHub Actions (`.github/workflows/ci.yml`): `make lint` and `make test` on every push and pull request, against the real images, PostgreSQL and Redis; the benchmark stays manual, since it needs the GPU
-- [ ] Copybook support, `REDEFINES`, `COMP-3`
+- [x] Copybooks: `COPY name.` resolved by rules (nested, case-insensitive), per-project copybooks in the web app (migration 003), sample `06-orders`
+- [ ] `REDEFINES` (a second view of the same characters)
+- [ ] `COMP-3` (values only; DISPLAY, MOVE or ACCEPT of a group holding one, and REDEFINES over one, stay unsupported)
 - [ ] Export a translated project as a zip
 
 ---

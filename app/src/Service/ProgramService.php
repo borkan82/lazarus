@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Http\UploadedFile;
+use App\Repository\CopybookRepository;
 use App\Repository\DuplicateName;
 use App\Repository\ProgramRepository;
 
 /**
  * Checks an uploaded program and its test inputs, then stores them. The
- * engine API parses the source with the worker's own rules, so a program the
- * pipeline cannot handle is refused here, with the reason.
+ * engine API parses the source with the worker's own rules, and with the
+ * copybooks of the project, so a program the pipeline cannot handle (a
+ * missing copybook included) is refused here, with the reason.
  */
 final readonly class ProgramService
 {
@@ -22,8 +24,11 @@ final readonly class ProgramService
     public const MAX_CASES = 16;
     public const MAX_NAME_LENGTH = 100;
 
-    public function __construct(private ProgramRepository $programs, private EngineClient $engine)
-    {
+    public function __construct(
+        private ProgramRepository $programs,
+        private CopybookRepository $copybooks,
+        private EngineClient $engine,
+    ) {
     }
 
     /**
@@ -38,7 +43,7 @@ final readonly class ProgramService
         }
         $source = $this->source($file);
         try {
-            $parsed = $this->engine->parse($source);
+            $parsed = $this->engine->parse($source, $this->copybooks->sources($projectId));
         } catch (EngineUnavailable $error) {
             throw new ValidationError(
                 'Could not check the program: ' . $error->getMessage() . ' Is engine-api running (make up)?'

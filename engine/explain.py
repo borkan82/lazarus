@@ -43,6 +43,7 @@ from engine.pipeline import (
     analyse,
     explain,
     ollama_generate_json,
+    sample_copybooks,
     sample_dir,
 )
 from engine.verify.sandbox import SandboxError
@@ -106,7 +107,7 @@ def run(args: argparse.Namespace) -> int:
     )
 
     print("[1/3] Reading the COBOL: PIC types and paragraphs by rules")
-    analysis = analyse(source)
+    analysis = analyse(source, copybooks=sample_copybooks(directory))
     print(_indent(render_paragraph_list(analysis.paragraphs)))
     workspace = Workspace(name)
 

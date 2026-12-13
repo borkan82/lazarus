@@ -93,11 +93,12 @@ class JobRunner:
     def _run(self, job: Job) -> None:
         program = self.store.program(job.program_id)
         workspace = Workspace(f"job-{job.id}", self.work_root)
-        workspace.write_source(program.source)
         if job.kind == "explain":
+            analysis = analyse(program.source, copybooks=program.copybooks)
+            workspace.write_program(analysis)
             outcome = explain(
                 name=program.name,
-                analysis=analyse(program.source),
+                analysis=analysis,
                 settings=self.settings,
                 workspace=workspace,
                 generate=self.generate_json,
@@ -109,8 +110,12 @@ class JobRunner:
             raise ValueError(f"unknown target {job.target!r}")
         target = TARGETS[job.target]
         analysis = analyse(
-            program.source, target=target, with_layout=self.settings.mode in LAYOUT_MODES
+            program.source,
+            copybooks=program.copybooks,
+            target=target,
+            with_layout=self.settings.mode in LAYOUT_MODES,
         )
+        workspace.write_program(analysis)
         tests = self.store.test_cases(program.id)
         cases = run_reference(self.sandbox, workspace, [test for _, test in tests.values()])
         translated = translate(

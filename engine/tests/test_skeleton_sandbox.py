@@ -19,6 +19,7 @@ import pytest
 
 from engine.cobol.data_division import read_program
 from engine.cobol.procedure import read_paragraphs
+from engine.pipeline import sample_text
 from engine.runtime import cobol_runtime
 from engine.translate import skeleton_php, skeleton_python
 from engine.translate.planner import Hole
@@ -36,7 +37,7 @@ TARGETS: dict[str, tuple[ModuleType, str, str, list[str]]] = {
 
 def assemble(sample: str, target: str) -> str:
     renderer = TARGETS[target][0]
-    source = (SAMPLES / sample / "program.cbl").read_text()
+    source = sample_text(SAMPLES / sample)
     paragraphs = read_paragraphs(source)
     layout = build_layout(source, read_program(source), paragraphs)
     renderer.check(layout)
@@ -104,7 +105,7 @@ def hand_answer(hole: Hole, body: str, renderer: ModuleType) -> str:
 def assemble_plans(sample: str, target: str) -> str:
     """Every paragraph written by the planner, its holes filled from the hand bodies."""
     renderer = TARGETS[target][0]
-    source = (SAMPLES / sample / "program.cbl").read_text()
+    source = sample_text(SAMPLES / sample)
     paragraphs = read_paragraphs(source)
     layout = build_layout(source, read_program(source), paragraphs)
     bodies = {}

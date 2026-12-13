@@ -6,6 +6,7 @@ import pytest
 
 from engine.cobol.datatypes import PictureError, UnsupportedConstructError
 from engine.cobol.procedure import Paragraph, read_paragraphs
+from engine.pipeline import sample_text
 
 SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 
@@ -75,7 +76,7 @@ def names(source: str) -> list[str]:
     ],
 )
 def test_samples(sample: str, expected: list[tuple[str, tuple[str, ...]]]) -> None:
-    paragraphs = read_paragraphs((SAMPLES / sample / "program.cbl").read_text())
+    paragraphs = read_paragraphs(sample_text(SAMPLES / sample))
     assert [(p.name, p.performs) for p in paragraphs] == expected
 
 

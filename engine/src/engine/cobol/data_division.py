@@ -24,7 +24,7 @@ _TOKEN = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\S+")
 
 # Reserved words that mean "not supported yet", with the reason.
 _UNSUPPORTED_WORDS: dict[str, tuple[str, str]] = {
-    "COPY": ("COPY", "copybook resolution is not built yet"),
+    "COPY": ("COPY", "copybooks are resolved before this point (engine.cobol.copybooks)"),
     "REPLACE": ("REPLACE", "source text replacement is not built yet"),
     "EXEC": ("EXEC SQL / EXEC CICS", "embedded SQL and CICS are not supported"),
     "REDEFINES": ("REDEFINES", "overlapping storage is not supported yet"),

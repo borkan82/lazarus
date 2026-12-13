@@ -10,7 +10,8 @@ interface EngineClient
     /**
      * Parses a program with the same rules the worker uses.
      *
+     * @param array<string, string> $copybooks name => text: the copybooks the program may COPY
      * @throws EngineUnavailable when the engine API cannot be reached or answers badly
      */
-    public function parse(string $source): ParseResult;
+    public function parse(string $source, array $copybooks = []): ParseResult;
 }

@@ -34,6 +34,19 @@ def test_parse_reports_an_unsupported_construct() -> None:
     assert "unsupported construct" in data["error"] and "COMP-3" in data["error"]
 
 
+def test_parse_resolves_copybooks() -> None:
+    source = (SAMPLES_DIR / "06-orders" / "program.cbl").read_text()
+    books = {
+        path.stem: path.read_text()
+        for path in (SAMPLES_DIR / "06-orders" / "copybooks").glob("*.cpy")
+    }
+    data = client.post("/parse", json={"source": source, "copybooks": books}).json()
+    assert data["supported"] is True and data["copybooks"] == ["ORDER-REC", "rpt-line"]
+    missing = client.post("/parse", json={"source": source}).json()
+    assert missing["supported"] is False
+    assert missing["error"] == "copybook ORDER-REC not found (COPY at line 20)"
+
+
 def test_parse_refuses_empty_and_oversized_sources() -> None:
     assert client.post("/parse", json={"source": "  \n"}).json()["error"] == "the source is empty"
     big = "*" * (api.MAX_SOURCE_BYTES + 1)

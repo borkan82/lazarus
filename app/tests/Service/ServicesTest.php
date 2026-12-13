@@ -52,6 +52,15 @@ final class ServicesTest extends TestCase
         self::assertSame('HELLO', $result->programId);
         self::assertSame(['MAIN-PARA'], $result->paragraphs);
 
+        $copied = str_replace('       01 WS-NAME PIC X(10).', '           COPY name-rec.', Uploads::HELLO);
+        self::assertStringContainsString('COPY name-rec.', $copied);
+        $withCopybook = $engine->parse($copied, ['NAME-REC' => "       01 WS-NAME PIC X(10).\n"]);
+        self::assertTrue($withCopybook->supported, (string) $withCopybook->error);
+        self::assertSame(['name-rec'], $withCopybook->copybooks);
+        $missing = $engine->parse($copied);
+        self::assertFalse($missing->supported);
+        self::assertStringContainsString('copybook name-rec not found', (string) $missing->error);
+
         $packed = str_replace('PIC X(10).', 'PIC S9(5) COMP-3.', Uploads::HELLO);
         $refused = $engine->parse($packed);
         self::assertFalse($refused->supported);

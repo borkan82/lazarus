@@ -6,6 +6,7 @@ import pytest
 
 from engine.cobol.data_division import read_program
 from engine.cobol.procedure import read_paragraphs
+from engine.pipeline import sample_text
 from engine.translate.expression_checks import (
     answer_from,
     php_answer_problems,
@@ -148,7 +149,7 @@ def test_what_the_planner_does_not_know_falls_back(body: str) -> None:
 
 @pytest.mark.parametrize("sample", sorted(p.name for p in SAMPLES.iterdir() if p.is_dir()))
 def test_every_sample_paragraph_has_a_plan(sample: str) -> None:
-    source = (SAMPLES / sample / "program.cbl").read_text()
+    source = sample_text(SAMPLES / sample)
     layout = layout_of(source)
     for paragraph in layout.paragraphs:
         for syntax in (PYTHON, PHP):

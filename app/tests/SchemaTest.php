@@ -46,6 +46,24 @@ final class SchemaTest extends DatabaseTestCase
         self::assertSame($bytes, Database::bytes($stored));
     }
 
+    public function testACopybookNameIsACobolWordAndUniqueInItsProjectInAnyCase(): void
+    {
+        $this->program();
+        $insert = $this->pdo->prepare(
+            'INSERT INTO copybook (project_id, name, source, source_sha256)'
+            . " SELECT id, :name, '', repeat('0', 64) FROM project"
+        );
+        $insert->execute(['name' => 'CUST-REC']);
+        foreach (['cust-rec', '-REC', 'REC-', 'A B', str_repeat('A', 32)] as $name) {
+            try {
+                $insert->execute(['name' => $name]);
+                self::fail("accepted {$name}");
+            } catch (PDOException $error) {
+                self::assertContains($error->getCode(), ['23505', '23514'], $name);
+            }
+        }
+    }
+
     private function program(): int
     {
         $this->pdo->exec("INSERT INTO project (name) VALUES ('p')");

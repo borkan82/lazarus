@@ -1,13 +1,21 @@
 #!/bin/sh
 # Compile one COBOL source file and run it, passing stdin through.
 # Usage: run-cobol /work/<key>/program.cbl
+# Copybooks, when the program has any, are in copybooks/ next to it.
 # Exit codes: 3 = compile error, 124 = timeout, otherwise the program's own.
 set -eu
 
 src="$1"
 bin="/tmp/prog"
+copybooks="$(dirname "$src")/copybooks"
 
-if ! cobc -x -o "$bin" "$src" >&2; then
+if [ -d "$copybooks" ]; then
+    set -- -I "$copybooks"
+else
+    set --
+fi
+
+if ! cobc -x -o "$bin" "$@" "$src" >&2; then
     echo "run-cobol: compilation failed" >&2
     exit 3
 fi
