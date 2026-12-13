@@ -17,7 +17,7 @@ from engine.runtime import cobol_runtime
 from engine.translate import php_target
 from engine.translate.common import TranslationError
 
-IMAGE = "cobol-modernizer/php"
+IMAGE = "lazarus/php"
 TESTS_DIR = Path(__file__).parent
 RUNTIME_DIR = Path(cobol_runtime.__file__).parent
 

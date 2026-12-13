@@ -1,8 +1,8 @@
-# CLAUDE.md — cobol-modernizer
+# CLAUDE.md — Lazarus
 
 ## What this project is
 
-A self-hosted **COBOL modernization assistant**. It takes legacy COBOL programs and:
+**Lazarus** is a self-hosted **COBOL modernization assistant**. It takes legacy COBOL programs and:
 
 1. **Explains** them in plain language
 2. **Translates** them into **Python** and **PHP**

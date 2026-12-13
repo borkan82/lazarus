@@ -323,7 +323,7 @@ final readonly class ExportService
         return <<<MD
             # {$title}: translated from COBOL
 
-            Exported by cobol-modernizer on {$date}, with {$exported} translation(s).
+            Exported by Lazarus on {$date}, with {$exported} translation(s).
 
             Only translations that passed their equivalence tests are here: on every test
             case each one printed exactly what GnuCOBOL printed for the original program.

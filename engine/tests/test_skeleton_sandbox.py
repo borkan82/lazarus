@@ -30,8 +30,8 @@ BODIES = json.loads((Path(__file__).parent / "skeleton_bodies.json").read_text()
 RUNTIME_DIR = Path(cobol_runtime.__file__).parent
 
 TARGETS: dict[str, tuple[ModuleType, str, str, list[str]]] = {
-    "python": (skeleton_python, "cobol-modernizer/python", ".py", ["python", "-E", "-s"]),
-    "php": (skeleton_php, "cobol-modernizer/php", ".php", ["php"]),
+    "python": (skeleton_python, "lazarus/python", ".py", ["python", "-E", "-s"]),
+    "php": (skeleton_php, "lazarus/php", ".php", ["php"]),
 }
 
 

@@ -1,6 +1,6 @@
-# Architecture: COBOL modernization assistant
+# Architecture: Lazarus, the COBOL modernization assistant
 
-> Working name: **cobol-modernizer**
+> **Lazarus** was called cobol-modernizer while it was built.
 > This is the target design plus what is built today. Project rules and
 > conventions are in `CLAUDE.md`, the PIC type rules in `docs/type-mapping.md`.
 
@@ -196,7 +196,7 @@ equivalence check only) with the diff.
 Target layout. Items marked † exist today.
 
 ```
-cobol-modernizer/
+lazarus/
 ├── README.md †
 ├── CLAUDE.md †
 ├── docker-compose.yml †

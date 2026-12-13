@@ -1,6 +1,6 @@
 {
-    "name": "cobol-modernizer/app",
-    "description": "Web UI and REST API of the COBOL modernization assistant",
+    "name": "lazarus/app",
+    "description": "Web UI and REST API of Lazarus, the COBOL modernization assistant",
     "type": "project",
     "license": "MIT",
     "require": {

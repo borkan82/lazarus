@@ -53,7 +53,7 @@ services:
 
   engine-api:
     build: ./engine
-    image: cobol-modernizer/engine-api
+    image: lazarus/engine-api
     ports: ["127.0.0.1:${ENGINE_API_PORT:-8000}:8000"]
     environment:
       OLLAMA_URL: http://ollama:11434
@@ -65,7 +65,7 @@ services:
 
   app:
     build: ./app
-    image: cobol-modernizer/app
+    image: lazarus/app
     ports: ["127.0.0.1:${APP_PORT:-8080}:80"]
     volumes: [./app:/var/www/app]
     environment:
@@ -85,19 +85,19 @@ services:
   gnucobol:
     <<: *sandbox
     build: ./sandboxes/gnucobol
-    image: cobol-modernizer/gnucobol
+    image: lazarus/gnucobol
     volumes: [./.work:/work:ro]
 
   python:
     <<: *sandbox
     build: ./sandboxes/python
-    image: cobol-modernizer/python
+    image: lazarus/python
     volumes: [./.work:/work:ro]
 
   php:
     <<: *sandbox
     build: ./sandboxes/php
-    image: cobol-modernizer/php
+    image: lazarus/php
     volumes: [./.work:/work:ro]
 
 volumes:

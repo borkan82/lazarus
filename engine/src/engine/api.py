@@ -29,7 +29,7 @@ from engine.pipeline import TARGETS, analyse
 MAX_SOURCE_BYTES = 256 * 1024
 MAX_COPYBOOKS = 64
 
-app = FastAPI(title="COBOL modernizer engine", version="0.1.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="Lazarus engine", version="0.1.0", docs_url=None, redoc_url=None)
 
 
 class ParseRequest(BaseModel):
