@@ -29,6 +29,11 @@ final readonly class HttpEngineClient implements EngineClient
         return Runtime::fromArray($this->call('/runtime/' . $target));
     }
 
+    public function models(): OllamaModels
+    {
+        return OllamaModels::fromArray($this->call('/models'));
+    }
+
     /**
      * GET $path, or POST $request as JSON, and return the JSON object answered.
      *
@@ -63,7 +68,10 @@ final readonly class HttpEngineClient implements EngineClient
             throw new EngineUnavailable("The engine API is not reachable ({$error}).");
         }
         if ($status !== 200) {
-            throw new EngineUnavailable("The engine API answered HTTP {$status}.");
+            // FastAPI puts the reason in "detail", e.g. why Ollama could not be reached.
+            $detail = json_decode($body, true);
+            $reason = is_array($detail) && is_string($detail['detail'] ?? null) ? ': ' . $detail['detail'] : '';
+            throw new EngineUnavailable("The engine API answered HTTP {$status}{$reason}.");
         }
         try {
             $data = json_decode($body, true, 16, JSON_THROW_ON_ERROR);

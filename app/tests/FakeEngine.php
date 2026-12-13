@@ -6,6 +6,7 @@ namespace App\Tests;
 
 use App\Service\EngineClient;
 use App\Service\EngineUnavailable;
+use App\Service\OllamaModels;
 use App\Service\ParseResult;
 use App\Service\Runtime;
 
@@ -22,6 +23,7 @@ final class FakeEngine implements EngineClient
         public ?ParseResult $result = null,
         public bool $down = false,
         public array $runtimes = [],
+        public ?OllamaModels $models = null,
     ) {
     }
 
@@ -45,5 +47,14 @@ final class FakeEngine implements EngineClient
         $source = $this->runtimes[$target] ?? "# runtime for {$target}\n";
 
         return new Runtime($target, $name, hash('sha256', $source), $source);
+    }
+
+    public function models(): OllamaModels
+    {
+        if ($this->down) {
+            throw new EngineUnavailable('The engine API is not reachable (connection refused).');
+        }
+
+        return $this->models ?? new OllamaModels(['qwen2.5-coder:3b'], 'qwen2.5-coder:3b');
     }
 }

@@ -117,6 +117,10 @@ code {
     border-radius: 4px;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 .muted {
     color: var(--muted);
 }
@@ -234,7 +238,10 @@ main.shell {
     background: var(--surface-3);
 }
 
-.top-note {
+.top-status {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
     margin-left: auto;
 }
 
@@ -818,6 +825,35 @@ input:not([type="file"]):focus {
 .pill-quiet {
     color: var(--muted);
     background: transparent;
+}
+
+.pill-ollama .dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    background: currentColor;
+    border-radius: 50%;
+}
+
+.pill-ollama[data-state="connected"] {
+    color: var(--ok);
+    background: var(--ok-bg);
+    border-color: rgba(74, 222, 128, 0.35);
+}
+
+.pill-ollama[data-state="connected"] .dot {
+    box-shadow: 0 0 6px var(--ok);
+}
+
+.pill-ollama[data-state="warning"] {
+    color: var(--warn);
+    background: var(--warn-bg);
+    border-color: rgba(251, 191, 36, 0.35);
+}
+
+.pill-ollama[data-state="down"] {
+    color: var(--bad);
+    background: var(--bad-bg);
+    border-color: rgba(248, 113, 113, 0.35);
 }
 
 .badge-ok,

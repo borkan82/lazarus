@@ -21,6 +21,7 @@ $navItems = ['projects' => ['/', 'Projects'], 'benchmarks' => ['/benchmarks', 'B
     <title><?= e($title) ?> · Lazarus</title>
     <link rel="icon" type="image/png" href="/assets/img/favicon.png">
     <link rel="stylesheet" href="/assets/css/app.css">
+    <script src="/assets/js/status.js" defer></script>
     <?php foreach ($scripts ?? [] as $script) : ?>
         <script src="/assets/js/<?= e($script) ?>" defer></script>
     <?php endforeach ?>
@@ -37,7 +38,12 @@ $navItems = ['projects' => ['/', 'Projects'], 'benchmarks' => ['/benchmarks', 'B
                 <a href="<?= e($href) ?>"<?= $key === $current ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
             <?php endforeach ?>
         </nav>
-        <span class="pill pill-quiet top-note" title="Runs on this machine; no source code leaves it"><?= icon('server') ?> Localhost · self-hosted</span>
+        <span class="top-status">
+            <span class="pill pill-ollama" id="ollama-status" data-state="checking" role="status" hidden>
+                <span class="dot" aria-hidden="true"></span><span data-field="text">Ollama: checking…</span>
+            </span>
+            <span class="pill pill-quiet top-note" title="Runs on this machine; no source code leaves it"><?= icon('server') ?> Localhost · self-hosted</span>
+        </span>
     </div>
 </header>
 <main class="shell<?= ($wide ?? false) ? ' wide' : '' ?>">

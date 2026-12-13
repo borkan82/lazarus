@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use App\Controller\Api\JobController;
+use App\Controller\Api\OllamaController;
 use App\Controller\BenchmarkController;
 use App\Controller\HealthController;
 use App\Controller\HomeController;
@@ -102,6 +103,7 @@ final class Application
         $router->get('/api/translations/{id}', $api->translation(...));
         $router->get('/api/benchmarks', $benchmarks->apiIndex(...));
         $router->get('/api/benchmarks/{id}', $benchmarks->apiShow(...));
+        $router->get('/api/ollama', (new OllamaController($engine))->show(...));
 
         $router->get('/health', $health->show(...));
 

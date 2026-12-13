@@ -449,6 +449,7 @@ the HTML form (`POST /projects/{id}/programs`, multipart). `GET
 | GET | `/api/translations/{id}` | Code, status, attempts, stop reason and the test runs of the last attempt |
 | GET | `/api/benchmarks` | Every loaded benchmark, newest first |
 | GET | `/api/benchmarks/{id}` | The benchmark with its summary per model and mode (score, passes per run, stability) and per sample and target (runs passed); the benchmark page draws its chart from this |
+| GET | `/api/ollama` | Ollama status through engine-api `GET /models`: `state` is `connected`, `model-missing` (Ollama is up, `OLLAMA_MODEL` not pulled) or `unavailable` (with `error`); always 200. The header pill of every page asks it after load and every minute while the tab is visible |
 
 No `POST /api/benchmarks`: a benchmark takes hours on the one GPU and runs on
 the host (`make bench`), then `make bench-import` loads it. The pages are

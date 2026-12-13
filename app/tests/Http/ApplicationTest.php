@@ -10,6 +10,7 @@ use App\Http\Csrf;
 use App\Http\Kernel;
 use App\Http\Request;
 use App\Http\Response;
+use App\Service\OllamaModels;
 use App\Tests\Benchmarks;
 use App\Tests\DatabaseTestCase;
 use App\Tests\FakeEngine;
@@ -207,6 +208,37 @@ final class ApplicationTest extends DatabaseTestCase
         self::assertSame(303, $upload->status, $upload->body);
 
         return (int) substr($upload->headers['Location'], strlen('/programs/'));
+    }
+
+    public function testOllamaStatus(): void
+    {
+        $status = $this->get('/api/ollama');
+        self::assertSame(200, $status->status);
+        self::assertSame('no-store', $status->headers['Cache-Control'] ?? null);
+        self::assertSame(
+            ['state' => 'connected', 'model' => 'qwen2.5-coder:3b', 'models' => ['qwen2.5-coder:3b']],
+            $this->json($status),
+        );
+        self::assertStringContainsString('id="ollama-status"', $this->get('/')->body, 'every page has the pill');
+        self::assertStringContainsString('<script src="/assets/js/status.js" defer>', $this->get('/')->body);
+
+        $missing = new FakeEngine(models: new OllamaModels(['llama3.2:3b'], 'qwen2.5-coder:3b'));
+        self::assertSame('model-missing', $this->json($this->with($missing)->handle(new Request('GET', '/api/ollama')))['state']);
+        $untagged = new FakeEngine(models: new OllamaModels(['mistral:latest'], 'mistral'));
+        self::assertSame('connected', $this->json($this->with($untagged)->handle(new Request('GET', '/api/ollama')))['state']);
+
+        $down = $this->with(new FakeEngine(down: true))->handle(new Request('GET', '/api/ollama'));
+        self::assertSame(200, $down->status, 'a report, not an error');
+        self::assertSame(
+            ['state' => 'unavailable', 'error' => 'The engine API is not reachable (connection refused).'],
+            $this->json($down),
+        );
+    }
+
+    private function with(FakeEngine $engine): Kernel
+    {
+        return Application::kernel($this->db, new ArraySession(), $engine, new FakeQueue(), static function (): void {
+        });
     }
 
     private function get(string $path): Response

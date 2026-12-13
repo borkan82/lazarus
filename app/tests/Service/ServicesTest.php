@@ -67,6 +67,25 @@ final class ServicesTest extends TestCase
         self::assertNotEmpty($refused->error);
     }
 
+    public function testEngineApiListsTheModels(): void
+    {
+        $engine = new HttpEngineClient(Config::fromEnvironment(getenv())->engineApiUrl, 5);
+        try {
+            $engine->parse(Uploads::HELLO);
+        } catch (EngineUnavailable $error) {
+            self::markTestSkipped($error->getMessage());
+        }
+        try {
+            $models = $engine->models();
+        } catch (EngineUnavailable $error) {
+            // engine-api is up but Ollama is not (as in CI): it says why.
+            self::assertStringContainsString('answered HTTP 502: ', $error->getMessage());
+
+            return;
+        }
+        self::assertNotSame('', $models->default, 'fromArray checked the shape of the answer');
+    }
+
     public function testAnUnreachableEngineIsEngineUnavailable(): void
     {
         $this->expectException(EngineUnavailable::class);
