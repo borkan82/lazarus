@@ -55,12 +55,16 @@ main {
 }
 
 input,
-button {
+button,
+a.button {
     font: inherit;
     padding: 0.4rem 0.6rem;
 }
 
-button {
+button,
+a.button {
+    display: inline-block;
+    text-decoration: none;
     justify-self: start;
     color: #fff;
     background: var(--accent);

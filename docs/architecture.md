@@ -133,11 +133,45 @@ PHP app ──INSERT job (queued)──▶ PostgreSQL ◀──claim / results�
 | Worker | `engine/src/engine/jobs/worker.py` (`make worker`) | On the host, one job at a time. Stores explanations, translations and their test runs; a stopped worker's jobs are put back on start |
 | Queue | `engine/src/engine/jobs/queue.py` | `LPUSH cobol:jobs`, `BLMOVE` to `cobol:jobs:working` while running |
 | Store | `engine/src/engine/jobs/store.py` | psycopg, parameters only; schema from `app/migrations/` |
-| Engine API | `engine/src/engine/api.py`, `engine/Dockerfile` | `GET /health`, `GET /models`, `POST /parse` (supported or not, with the reason) |
+| Engine API | `engine/src/engine/api.py`, `engine/Dockerfile` | `GET /health`, `GET /models`, `POST /parse` (supported or not, with the reason), `GET /runtime/{target}` |
 | Upload | `app/src/Service/ProgramService.php` | `.cbl`/`.cob`/`.cobol`, at most 256 KB, UTF-8 text; checked by `POST /parse` before it is stored, so a program the pipeline cannot handle is refused with the reason. Test inputs: 1–16 files of at most 64 KB, stored with no expected output |
 | Jobs | `app/src/Service/JobService.php`, `RedisJobQueue.php` | Insert the row, then `LPUSH`; an active job of the same kind and target is given back instead of a second one; if Redis is down the job is marked `failed` with a message |
 | Program page | `app/templates/program.php`, `app/public/assets/js/program.js` | COBOL, explanation, Python and PHP side by side; per-case test results with the diff, the reference and the stderr. The script polls `/api/programs/{id}/jobs` every 3 s while a job is active and reloads when one finishes |
+| Zip export | `app/src/Service/ExportService.php` | `GET /projects/{id}/export`, a link on the project page. See "Zip export" below |
 | Wiring | `app/src/Application.php` | Builds controllers, services and routes; `bootstrap.php` passes the real session, engine client and queue, tests pass fakes |
+
+### Zip export
+
+A project downloads as `<project>.zip` with one top folder. Only proven code
+goes in: for each program and target, the newest translation with status
+`passed`, even when a newer one failed. The app builds it with `ZipArchive`
+(the `zip` extension in `app/Dockerfile`):
+
+```
+<project>/
+├── README.md        # what passed per program and target, and why the rest is missing
+├── manifest.json    # every file's SHA-256; model, mode, prompt version, attempts per translation
+├── run_tests.sh     # runs every translation on its cases and diffs (python3 / php needed)
+├── copybooks/       # the project's copybooks
+└── <program>/
+    ├── cobol/program.cbl
+    ├── python/program.py + cobol_runtime.py
+    ├── php/program.php + cobol_runtime.php
+    └── tests/<case>/input.txt + expected_output.txt
+```
+
+- The runtime comes from engine-api `GET /runtime/{target}`. A passed
+  translation whose record has another `runtime_sha256` is left out ("translate
+  it again"): it was proven with a runtime the app no longer has. So is one
+  whose test runs do not cover every test case.
+- `expected_output.txt` is the reference the translation passed against (the
+  `test_run.reference`, GnuCOBOL's output), so a program with no exported
+  translation gets no `tests/`.
+- Every path is made from letters, digits, `-` and `_` (`ExportService::slug`),
+  never taken from a name as given; clashes get the row id appended.
+- Programs without a passed translation are still listed, and their COBOL is
+  included. The engine API is called only when a passed translation needs a
+  runtime; if it is down then, the export answers 503.
 
 ### Sandbox isolation
 
@@ -398,11 +432,13 @@ Schema changes only through plain SQL migrations in `app/migrations/`.
 | GET | `/health` | The service is up |
 | GET | `/models` | Models Ollama has pulled |
 | POST | `/parse` | Can this source be translated? Rules only: `supported`, `error`, program id, paragraphs |
+| GET | `/runtime/{target}` | The runtime file translations run with (`cobol_runtime.py` / `.php`), with its SHA-256, for the zip export |
 | POST | `/benchmark` | Phase 4 |
 
 **PHP web app (REST, JSON)**: built, except the benchmark endpoints. A POST
 needs the session's CSRF token in the `X-CSRF-Token` header. Uploads go through
-the HTML form (`POST /projects/{id}/programs`, multipart).
+the HTML form (`POST /projects/{id}/programs`, multipart). `GET
+/projects/{id}/export` downloads the project's zip export (see "Zip export").
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -479,7 +515,7 @@ per second" view.
 - [x] Copybooks: `COPY name.` resolved by rules (nested, case-insensitive), per-project copybooks in the web app (migration 003), sample `06-orders`
 - [x] `REDEFINES`: a second view of the same record characters, kept in step by the setters; sample `07-ledger` (variant records, a level-01 group over a group, a group over a number)
 - [x] `COMP-3` by value (the same rules as its plain PIC, packed size in the record); DISPLAY, MOVE or ACCEPT of a group holding one, and REDEFINES over one, stay unsupported; sample `08-loans`
-- [ ] Export a translated project as a zip
+- [x] Export a translated project as a zip: the newest passed translation per program and target, with its runtime, the COBOL, copybooks, test cases, `run_tests.sh`, README and manifest (`GET /projects/{id}/export`)
 
 ---
 

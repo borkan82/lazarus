@@ -22,6 +22,7 @@ use App\Repository\ProjectRepository;
 use App\Repository\ResultRepository;
 use App\Service\CopybookService;
 use App\Service\EngineClient;
+use App\Service\ExportService;
 use App\Service\JobQueue;
 use App\Service\JobService;
 use App\Service\ProgramService;
@@ -66,6 +67,7 @@ final class Application
             $programs,
             $copybookRepository,
             $copybooks,
+            new ExportService($programRepository, $copybookRepository, $resultRepository, $engine),
         );
         $program = new ProgramController(
             $view,
@@ -86,6 +88,7 @@ final class Application
         $router->get('/projects/{id}', $project->show(...));
         $router->post('/projects/{id}/programs', $project->upload(...));
         $router->post('/projects/{id}/copybooks', $project->uploadCopybooks(...));
+        $router->get('/projects/{id}/export', $project->export(...));
         $router->get('/programs/{id}', $program->show(...));
         $router->post('/programs/{id}/jobs', $program->queueJob(...));
         $router->get('/benchmarks', $benchmarks->index(...));

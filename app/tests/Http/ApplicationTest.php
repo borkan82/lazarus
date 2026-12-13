@@ -160,6 +160,25 @@ final class ApplicationTest extends DatabaseTestCase
         self::assertSame(404, $this->post('/projects/999/copybooks', [])->status);
     }
 
+    public function testTheProjectExportIsAZipDownload(): void
+    {
+        $this->post('/projects', ['name' => 'Demo']);
+        $id = (int) $this->scalar("SELECT id FROM project WHERE name = 'Demo'");
+        self::assertStringNotContainsString("/projects/{$id}/export", $this->get("/projects/{$id}")->body, 'no programs, no link');
+        $this->kernel->handle(new Request('POST', "/projects/{$id}/programs", body: ['_csrf' => $this->token], files: [
+            'source' => [$this->uploads->file('hello.cbl', Uploads::HELLO)],
+            'inputs' => [$this->uploads->file('01-basic.txt', "WORLD\n")],
+        ]));
+        self::assertStringContainsString("href=\"/projects/{$id}/export\"", $this->get("/projects/{$id}")->body);
+
+        $export = $this->get("/projects/{$id}/export");
+        self::assertSame(200, $export->status);
+        self::assertSame('application/zip', $export->headers['Content-Type']);
+        self::assertSame('attachment; filename="Demo.zip"', $export->headers['Content-Disposition']);
+        self::assertStringStartsWith("PK\x03\x04", $export->body);
+        self::assertSame(404, $this->get('/projects/999/export')->status);
+    }
+
     public function testAnUnknownTaskIsShownOnTheProgramPage(): void
     {
         $response = $this->post('/programs/' . $this->program() . '/jobs', ['task' => 'rm -rf']);

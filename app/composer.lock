@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "069d4e3ecce0e854ae52218ce0067259",
+    "content-hash": "41438d18349a5876bdbb52dec8a365a5",
     "packages": [
         {
             "name": "predis/predis",
@@ -4698,7 +4698,8 @@
     "platform": {
         "php": "^8.3",
         "ext-pdo": "*",
-        "ext-pdo_pgsql": "*"
+        "ext-pdo_pgsql": "*",
+        "ext-zip": "*"
     },
     "platform-dev": {},
     "plugin-api-version": "2.11.0"

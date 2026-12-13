@@ -1,10 +1,11 @@
-# The PHP web app: PHP 8.3 + Apache, pdo_pgsql, Composer for the dev tools.
+# The PHP web app: PHP 8.3 + Apache, pdo_pgsql, zip (the project export),
+# Composer for the dev tools.
 # The source is bind-mounted at /var/www/app (see docker-compose.yml).
 FROM php:8.3-apache
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq-dev unzip \
-    && docker-php-ext-install pdo_pgsql \
+    && apt-get install -y --no-install-recommends libpq-dev libzip-dev unzip \
+    && docker-php-ext-install pdo_pgsql zip \
     && a2enmod rewrite headers \
     && rm -rf /var/lib/apt/lists/*
 

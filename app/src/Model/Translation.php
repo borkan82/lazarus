@@ -8,7 +8,10 @@ use DateTimeImmutable;
 
 final readonly class Translation
 {
-    /** @param list<TestRun> $runs the test runs of the last attempt */
+    /**
+     * @param list<TestRun> $runs the test runs of the last attempt
+     * @param ?string $runtimeSha256 the runtime the tests ran with (record.runtime_sha256)
+     */
     public function __construct(
         public int $id,
         public string $target,
@@ -22,6 +25,7 @@ final readonly class Translation
         public ?string $code,
         public DateTimeImmutable $createdAt,
         public array $runs = [],
+        public ?string $runtimeSha256 = null,
     ) {
     }
 

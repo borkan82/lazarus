@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from engine import api
 from engine.llm.ollama_client import OllamaClient
-from engine.pipeline import SAMPLES_DIR
+from engine.pipeline import SAMPLES_DIR, TARGETS
 
 client = TestClient(api.app)
 
@@ -79,3 +81,18 @@ def test_models_is_502_when_ollama_is_down(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(OllamaClient, "__init__", fake_init)
     response = client.get("/models")
     assert response.status_code == 502 and "cannot reach Ollama" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("target", "name"), [("python", "cobol_runtime.py"), ("php", "cobol_runtime.php")]
+)
+def test_runtime_is_the_file_each_translation_runs_with(target: str, name: str) -> None:
+    data = client.get(f"/runtime/{target}").json()
+    path = TARGETS[target].runtime
+    assert data["target"] == target and data["file_name"] == name == path.name
+    assert data["source"] == path.read_text(encoding="utf-8")
+    assert data["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_runtime_of_an_unknown_target_is_404() -> None:
+    assert client.get("/runtime/cobol").status_code == 404

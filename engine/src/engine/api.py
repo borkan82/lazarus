@@ -10,10 +10,12 @@ socket.
     GET  /health   the service is up
     GET  /models   the models Ollama has pulled
     POST /parse    can this COBOL source be translated? (rules only, no model)
+    GET  /runtime/{target}   the runtime a translation runs with, for the zip export
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import Any
 
@@ -44,6 +46,32 @@ class ParseResult(BaseModel):
     data_items: int = 0
     lines: int = 0
     copybooks: list[str] = []  # the copybooks the program COPYs, as it names them
+
+
+class Runtime(BaseModel):
+    target: str
+    file_name: str  # the name a translation imports it by
+    sha256: str  # as each translation record stores it (runtime_sha256)
+    source: str
+
+
+@app.get("/runtime/{target}")
+def runtime(target: str) -> Runtime:
+    """The runtime file copied next to every translation of ``target``.
+
+    The app puts it in the zip export, next to the translations whose record
+    has the same ``runtime_sha256``: those passed their tests with this file.
+    """
+    if target not in TARGETS:
+        raise HTTPException(status_code=404, detail=f"no target {target!r}")
+    path = TARGETS[target].runtime
+    data = path.read_bytes()
+    return Runtime(
+        target=target,
+        file_name=path.name,
+        sha256=hashlib.sha256(data).hexdigest(),
+        source=data.decode("utf-8"),
+    )
 
 
 @app.get("/health")

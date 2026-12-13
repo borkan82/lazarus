@@ -111,6 +111,21 @@ final readonly class ProgramRepository
         return $statement->fetchAll(PDO::FETCH_COLUMN);
     }
 
+    /** @return array<string, string> test case name => input bytes, by name */
+    public function inputs(int $programId): array
+    {
+        $statement = $this->db->pdo()->prepare(
+            'SELECT name, input FROM test_case WHERE program_id = :program ORDER BY name'
+        );
+        $statement->execute(['program' => $programId]);
+        $inputs = [];
+        foreach ($statement->fetchAll() as $row) {
+            $inputs[(string) $row['name']] = Database::bytes($row['input']);
+        }
+
+        return $inputs;
+    }
+
     /** @param array<string, mixed> $row */
     private static function hydrate(array $row): Program
     {

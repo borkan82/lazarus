@@ -12,6 +12,8 @@ use App\Model\Project;
 use App\Repository\CopybookRepository;
 use App\Repository\ProgramRepository;
 use App\Service\CopybookService;
+use App\Service\EngineUnavailable;
+use App\Service\ExportService;
 use App\Service\ProgramService;
 use App\Service\ProjectService;
 use App\Service\ValidationError;
@@ -27,6 +29,7 @@ final readonly class ProjectController
         private ProgramService $programs,
         private CopybookRepository $copybookRepository,
         private CopybookService $copybooks,
+        private ExportService $exports,
     ) {
     }
 
@@ -74,6 +77,30 @@ final readonly class ProjectController
         }
 
         return Response::redirect("/projects/{$project->id}#copybooks");
+    }
+
+    /** @param array<string, string> $params */
+    public function export(Request $request, array $params): Response
+    {
+        $project = $this->project($params);
+        if ($project === null) {
+            return Router::error($request, 404, 'No such project');
+        }
+        try {
+            $export = $this->exports->export($project);
+        } catch (EngineUnavailable $error) {
+            return Router::error(
+                $request,
+                503,
+                'The export needs the runtime files from the engine API: ' . $error->getMessage(),
+            );
+        }
+
+        return new Response($export->bytes, 200, [
+            'Content-Type' => 'application/zip',
+            'Content-Disposition' => 'attachment; filename="' . $export->fileName . '"',
+            'Cache-Control' => 'no-store',
+        ]);
     }
 
     /** @param array<string, string> $params */

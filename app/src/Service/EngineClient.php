@@ -14,4 +14,11 @@ interface EngineClient
      * @throws EngineUnavailable when the engine API cannot be reached or answers badly
      */
     public function parse(string $source, array $copybooks = []): ParseResult;
+
+    /**
+     * The runtime file translations to $target run with, for the zip export.
+     *
+     * @throws EngineUnavailable when the engine API cannot be reached or answers badly
+     */
+    public function runtime(string $target): Runtime;
 }

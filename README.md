@@ -28,7 +28,10 @@ the first results are below.
 The web app at http://127.0.0.1:8080 takes a COBOL program with test inputs,
 queues explain and translate jobs for the worker (`make worker`) and shows
 COBOL, explanation, Python and PHP side by side with the result of every test
-case. Copybooks are uploaded per project, and programs COPY them by name.
+case. Copybooks are uploaded per project, and programs COPY them by name. A
+project downloads as a zip with every translation that passed its tests, next
+to its runtime, the original COBOL, the test cases and a `run_tests.sh` that
+checks them again.
 `make import-samples` loads the samples (with their copybooks) as a demo project, and
 `/benchmarks` shows the benchmark results.
 

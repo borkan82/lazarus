@@ -55,11 +55,25 @@ final readonly class ResultRepository
         return $id === false ? null : $this->translation((int) $id);
     }
 
+    /** The newest translation that passed its tests, even when a newer one failed. */
+    public function latestPassedTranslation(int $programId, string $target): ?Translation
+    {
+        $statement = $this->db->pdo()->prepare(
+            "SELECT id FROM translation WHERE program_id = :program AND target = :target AND status = 'passed'"
+            . ' ORDER BY id DESC LIMIT 1'
+        );
+        $statement->execute(['program' => $programId, 'target' => $target]);
+        $id = $statement->fetchColumn();
+
+        return $id === false ? null : $this->translation((int) $id);
+    }
+
     public function translation(int $id): ?Translation
     {
         $statement = $this->db->pdo()->prepare(
             'SELECT id, target, mode, model, prompt_name, prompt_version, status, attempts,'
-            . ' stop_reason, code, created_at FROM translation WHERE id = :id'
+            . " stop_reason, code, created_at, record->>'runtime_sha256' AS runtime_sha256"
+            . ' FROM translation WHERE id = :id'
         );
         $statement->execute(['id' => $id]);
         $row = $statement->fetch();
@@ -80,6 +94,7 @@ final readonly class ResultRepository
             is_string($row['code']) ? $row['code'] : null,
             new DateTimeImmutable((string) $row['created_at']),
             $this->runs($id),
+            is_string($row['runtime_sha256']) ? $row['runtime_sha256'] : null,
         );
     }
 

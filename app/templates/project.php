@@ -41,6 +41,13 @@ $copybookAccept = implode(',', $dotted($copybookExtensions));
     </table>
 <?php endif ?>
 
+<?php if ($programs !== []) : ?>
+    <p><a class="button" href="/projects/<?= e((string) $project->id) ?>/export" download>Download translations (zip)</a></p>
+    <p class="hint">For each program, the newest Python and PHP translation that passed its tests, with
+        the original COBOL, the copybooks, the test cases and <code>run_tests.sh</code>. Translations
+        that have not passed are listed in its README, never included.</p>
+<?php endif ?>
+
 <form class="card" method="post" action="/projects/<?= e((string) $project->id) ?>/programs" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
     <h2>Upload a program</h2>
