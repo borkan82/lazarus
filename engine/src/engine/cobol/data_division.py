@@ -209,7 +209,33 @@ def read_program(source: str) -> list[DataItem]:
     """Check a whole program for unsupported constructs and return its data items."""
     tokens = tokenize(normalise_source(source))
     check_unsupported(tokens)
-    return parse_data_division(tokens)
+    items = parse_data_division(tokens)
+    _check_packed_groups(items, tokens)
+    return items
+
+
+def _check_packed_groups(items: list[DataItem], tokens: list[Token]) -> None:
+    """COMP-3 is supported for values only: a group that holds a COMP-3 field may not
+    be used in the PROCEDURE DIVISION (DISPLAY, MOVE, ACCEPT, compare), because
+    that would show or copy its packed bytes, which records as text do not model."""
+    packed: dict[str, str] = {}  # group name -> one COMP-3 field in it
+    for root in items:
+        for group in root.walk():
+            if not group.is_group:
+                continue
+            inner = next((i for i in group.walk() if i.pic is not None and i.pic.packed), None)
+            if inner is not None and group.name != "FILLER":
+                packed[group.name] = inner.name
+    start = find_division(tokens, "PROCEDURE")
+    if not packed or start is None:
+        return
+    for token in tokens[start + 3 :]:
+        if not token.literal and token.text in packed:
+            raise UnsupportedConstructError(
+                "a group that holds COMP-3 used as a whole",
+                f"{token.text} holds {packed[token.text]}; DISPLAY, MOVE or ACCEPT of it would"
+                f" use packed bytes; line {token.line}",
+            )
 
 
 def parse_data_division(tokens: list[Token]) -> list[DataItem]:
@@ -443,6 +469,12 @@ def _check_redefines(siblings: list[DataItem]) -> None:
                     "REDEFINES larger than the item it redefines",
                     f"{where}: {item.size} chars over {original.size}",
                 )
+            for inner in (*item.walk(), *original.walk()):
+                if inner.pic is not None and inner.pic.packed:
+                    raise UnsupportedConstructError(
+                        "REDEFINES over a COMP-3 item",
+                        f"{where}: {inner.name} is packed, and only its value is modelled",
+                    )
             for inner in item.walk():
                 if inner.occurs is not None or original.occurs is not None:
                     raise UnsupportedConstructError("REDEFINES with OCCURS", where)

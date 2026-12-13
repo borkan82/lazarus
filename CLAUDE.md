@@ -49,7 +49,7 @@ Decisions (still in force):
 
 Phase 4 delivered: the multi-model runner (`make bench`, `engine/bench.py`, `engine/src/engine/benchmark/`), scored as in `docs/benchmark-method.md`; results in `.work/bench-<id>/` (`results.jsonl`, `summary.md`) and in PostgreSQL (`benchmark_run`, `benchmark_score`, migration 002; `make bench-import`). The UI shows them at `/benchmarks` (score table, score chart, heatmap of runs passed), read through `GET /api/benchmarks[/{id}]`. The first results are in the README (2026-12-12; `llama3.2:3b` has one run: it does not fit in 4 GB of VRAM, needs unloading per request to stay within RAM, and was too slow to finish).
 
-Phase 5 so far: CI on GitHub Actions (`.github/workflows/ci.yml`) runs `make lint` and `make test` on every push and pull request, with the sandbox, app and engine-api images built and PostgreSQL and Redis running; `REQUIRE_SERVICES=1` makes tests that need them fail instead of skip. Copybooks: `engine/src/engine/cobol/copybooks.py` pastes `COPY name.` into the program before the rules read it (see "Copybooks" in `docs/architecture.md`); other forms of COPY stay unsupported. `REDEFINES`: a redefining item shares the record characters of the item it redefines, and every setter reads again the fields whose characters it overwrote (`Layout.overlaps`, see `docs/type-mapping.md`); larger, with VALUE or with OCCURS stays unsupported. Still to come, in this order: `COMP-3`, then zip export.
+Phase 5 so far: CI on GitHub Actions (`.github/workflows/ci.yml`) runs `make lint` and `make test` on every push and pull request, with the sandbox, app and engine-api images built and PostgreSQL and Redis running; `REQUIRE_SERVICES=1` makes tests that need them fail instead of skip. Copybooks: `engine/src/engine/cobol/copybooks.py` pastes `COPY name.` into the program before the rules read it (see "Copybooks" in `docs/architecture.md`); other forms of COPY stay unsupported. `REDEFINES`: a redefining item shares the record characters of the item it redefines, and every setter reads again the fields whose characters it overwrote (`Layout.overlaps`, see `docs/type-mapping.md`); larger, with VALUE or with OCCURS stays unsupported. `COMP-3`: kept by value with the rules of its plain PIC and its packed size in the record (sample `08-loans`); its bytes are never modelled. Still to come: zip export.
 
 Decisions for copybooks, `REDEFINES` and `COMP-3` (2026-12-13):
 - Copybooks belong to a project (table `copybook`, migration 003), uploaded on the project page; a name the project has is refused, never replaced, because stored programs were checked against it. Samples keep theirs in `samples/NN-name/copybooks/`.
@@ -163,7 +163,7 @@ If a `make` target doesn't exist yet, create it in the `Makefile` instead of run
 1. For anything bigger than a small fix, outline the plan in a few lines before writing code.
 2. Write or extend tests along with the code, not afterwards.
 3. Run `make lint` and `make test` before saying a task is done, and report the result honestly, including failures.
-4. If a COBOL construct isn't supported yet (`COMP-3`, `RENAMES`, report writer, etc.), fail with a clear "unsupported construct" error. Never translate it silently into something approximate.
+4. If a COBOL construct isn't supported yet (`COMP`, `RENAMES`, report writer, etc.), fail with a clear "unsupported construct" error. Never translate it silently into something approximate.
 5. When something is ambiguous, ask instead of guessing, especially about the open decisions below.
 
 ## Open decisions (ask before assuming)

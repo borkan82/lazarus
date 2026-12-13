@@ -8,12 +8,12 @@ contract. The reference table is ``docs/type-mapping.md``.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 MAX_DIGITS = 38  # GnuCOBOL's limit for numeric items
 
-SUPPORTED_USAGES = frozenset({"DISPLAY"})
+SUPPORTED_USAGES = frozenset({"DISPLAY", "COMP-3"})
 
 _USAGE_ALIASES = {
     "COMPUTATIONAL": "COMP",
@@ -87,10 +87,15 @@ class PicType:
     scale: int = 0
     signed: bool = False
     sign: SignPosition = SignPosition.NONE
+    usage: str = "DISPLAY"  # or COMP-3: packed decimal, two digits a byte, sign in the last
 
     @property
     def integer_digits(self) -> int:
         return self.digits - self.scale
+
+    @property
+    def packed(self) -> bool:
+        return self.usage == "COMP-3"
 
     @property
     def runtime_spec(self) -> str:
@@ -112,6 +117,12 @@ class PicType:
             )
         if self.category is Category.NUMERIC:
             sign = "signed" if self.signed else "unsigned (stores the absolute value)"
+            if self.packed:
+                return (
+                    f"Decimal, {sign}, {self.integer_digits} integer digit(s), "
+                    f"{self.scale} decimal place(s); stored packed (COMP-3, {self.size} bytes):"
+                    " only its value is used, never its bytes"
+                )
             return (
                 f"Decimal, {sign}, {self.integer_digits} integer digit(s), "
                 f"{self.scale} decimal place(s); as text: {self._text_form()}"
@@ -169,7 +180,7 @@ def parse_pic(
     usage_word = normalise_usage(usage)
     if usage_word not in SUPPORTED_USAGES:
         raise UnsupportedConstructError(
-            f"USAGE {usage_word}", "only USAGE DISPLAY is supported so far"
+            f"USAGE {usage_word}", "only USAGE DISPLAY and COMP-3 are supported so far"
         )
 
     pic = picture.strip().upper()
@@ -178,6 +189,15 @@ def parse_pic(
         raise UnsupportedConstructError("PICTURE symbol P", "decimal scaling")
 
     symbols = set(expanded)
+    if usage_word == "COMP-3":
+        if not symbols <= _NUMERIC_SYMBOLS:
+            raise PictureError(f"COMP-3 needs a numeric PICTURE (9, S, V): {picture!r}")
+        if sign is not None:
+            raise PictureError(f"SIGN clause on a COMP-3 item: {picture!r}")
+        display = _numeric(pic, expanded, None)
+        # Two digits a byte and a half-byte for the sign: GnuCOBOL's size, even
+        # when the PIC has an even number of digits (one half-byte stays unused).
+        return replace(display, size=display.digits // 2 + 1, usage="COMP-3")
     if symbols <= _NUMERIC_SYMBOLS:
         return _numeric(pic, expanded, sign)
     if sign is not None:

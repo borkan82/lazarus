@@ -245,3 +245,24 @@ def test_redefines_of_an_unsupported_kind_in_the_layout() -> None:
     data = "01 A.\n   05 A1 PIC X(4).\n01 FILLER REDEFINES A.\n   05 F1 PIC X(4).\n"
     with pytest.raises(UnsupportedConstructError, match="FILLER group or REDEFINES at level 01"):
         layout_of(program(data))
+
+
+def test_comp3_fields_are_kept_by_value_outside_the_record() -> None:
+    layout = sample("08-loans")
+    by_name = {f.cobol: f for f in layout.fields}
+    balance = by_name["WS-BALANCE"]
+    assert balance.packed and balance.record == "", "no record characters to patch"
+    assert all(by_name[n].packed for n in ("WS-INTEREST", "WS-TOTAL-INT", "WS-COUNT"))
+    out_amt = by_name["OUT-AMT"]
+    assert (out_amt.record, out_amt.offset) == ("ws_state", 13), "after 5 packed bytes"
+    groups = {g.ident for g in layout.groups}
+    assert "ws_out" in groups and "ws_state" not in groups, "no helpers for a packed group"
+
+    python = skeleton_python.render(layout).code
+    assert "def set_ws_balance(" in python and "def ws_state(" not in python
+    assert '_ws_state = "".join((\n    "     ",\n    text(out_type, "X(8)"),' in python, (
+        "the 5 packed bytes are a placeholder of spaces"
+    )
+    php = skeleton_php.render(layout).code
+    assert "function set_ws_balance(" in php and "function ws_state(" not in php
+    assert "$_ws_state = implode('', [\n    '     ',\n" in php

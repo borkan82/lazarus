@@ -1,0 +1,8 @@
+LOAN             0.40          0.40
+INTEREST         0.01          0.41
+PAYMENT          0.81 -        0.40
+INTEREST-        0.01 -        0.41
+INTEREST-        0.01 -        0.42
+BALANCE  -0000000.42
+INTEREST -00000.01
+LINES    0005

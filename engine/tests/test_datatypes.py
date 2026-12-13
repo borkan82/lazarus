@@ -87,10 +87,36 @@ def test_too_many_digits() -> None:
         parse_pic("9(39)")
 
 
-@pytest.mark.parametrize("usage", ["COMP-3", "COMPUTATIONAL-3", "PACKED-DECIMAL", "COMP", "BINARY"])
-def test_binary_and_packed_usages_are_unsupported(usage: str) -> None:
+@pytest.mark.parametrize("usage", ["COMP", "BINARY", "COMP-5", "COMPUTATIONAL-1", "COMP-2"])
+def test_binary_and_float_usages_are_unsupported(usage: str) -> None:
     with pytest.raises(UnsupportedConstructError, match="USAGE"):
         parse_pic("S9(5)V99", usage=usage)
+
+
+@pytest.mark.parametrize("usage", ["COMP-3", "COMPUTATIONAL-3", "PACKED-DECIMAL"])
+def test_packed_decimal_keeps_the_value_rules_of_its_pic(usage: str) -> None:
+    packed = parse_pic("S9(5)V99", usage=usage)
+    display = parse_pic("S9(5)V99")
+    assert packed.packed and packed.usage == "COMP-3"
+    assert packed.size == 4, "7 digits and a sign: 4 bytes"
+    assert (packed.digits, packed.scale, packed.signed) == (7, 2, True)
+    assert packed.runtime_spec == display.runtime_spec == "S9(5)V99"
+    assert packed.python_type == "Decimal"
+    assert "stored packed (COMP-3, 4 bytes)" in packed.describe()
+
+
+@pytest.mark.parametrize(("picture", "size"), [("9", 1), ("9(4)", 3), ("S9(5)", 3), ("9(18)", 10)])
+def test_packed_sizes(picture: str, size: int) -> None:
+    assert parse_pic(picture, usage="COMP-3").size == size
+
+
+def test_packed_needs_a_numeric_picture_and_no_sign_clause() -> None:
+    with pytest.raises(PictureError, match="COMP-3 needs a numeric PICTURE"):
+        parse_pic("X(4)", usage="COMP-3")
+    with pytest.raises(PictureError, match="COMP-3 needs a numeric PICTURE"):
+        parse_pic("ZZ9.99", usage="COMP-3")
+    with pytest.raises(PictureError, match="SIGN clause on a COMP-3 item"):
+        parse_pic("S9(3)", usage="COMP-3", sign=SignPosition.LEADING_SEPARATE)
 
 
 def test_scaling_p_is_unsupported() -> None:
@@ -133,6 +159,6 @@ def test_invalid_edited(picture: str) -> None:
 
 def test_unsupported_error_names_the_construct() -> None:
     with pytest.raises(UnsupportedConstructError) as info:
-        parse_pic("S9(5)", usage="COMP-3")
-    assert info.value.construct == "USAGE COMP-3"
-    assert str(info.value).startswith("unsupported construct: USAGE COMP-3")
+        parse_pic("S9(5)", usage="COMP")
+    assert info.value.construct == "USAGE COMP"
+    assert str(info.value).startswith("unsupported construct: USAGE COMP")

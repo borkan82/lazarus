@@ -57,6 +57,9 @@ class Field:
     record: str = ""  # ident of the record it is stored in; "" when standalone
     offset: int = 0  # where its characters start in that record
     view: bool = False  # inside a REDEFINES item: its first value is read from the record
+    # COMP-3: only its value is modelled. It keeps no characters in a record (its
+    # place there is held by spaces), and a group that holds it has no helpers.
+    packed: bool = False
 
     @property
     def filler(self) -> bool:
@@ -296,7 +299,9 @@ def _collect(
             starts[child.name] = position
             own += _collect(child, fields, groups, conditions, record, position, view)
             position += child.size
-        if item.name != "FILLER":
+        # A group that holds COMP-3 is never used as a whole (data_division refuses
+        # that), so it gets no helpers that would show its packed bytes as text.
+        if item.name != "FILLER" and not any(f.packed for f in own):
             groups.append(Group(item.name, ident(item.name), item.size, tuple(own), record, offset))
         return own
 
@@ -331,9 +336,10 @@ def _field(item: DataItem, record: str, offset: int, view: bool = False) -> Fiel
         item.value is not None,
         pic.scale,
         pic.signed,
-        record,
+        "" if pic.packed else record,  # a setter of a COMP-3 field writes no characters
         offset,
         view,
+        pic.packed,
     )
 
 

@@ -194,7 +194,12 @@ def test_runtime_accepts_every_spec_the_type_table_shows(sample: str) -> None:
         item = stack.pop()
         stack.extend(item.children)
         if item.pic is not None:
-            assert rt.pic(item.pic.runtime_spec).size == item.pic.size, item.name
+            spec = rt.pic(item.pic.runtime_spec)
+            assert (spec.digits, spec.scale) == (item.pic.digits, item.pic.scale)
+            # A COMP-3 field is kept by value: its runtime spec is the plain
+            # PIC, so only a DISPLAY field has the same size in characters.
+            if not item.pic.packed:
+                assert spec.size == item.pic.size, item.name
 
 
 def test_runtime_sign_clause_agrees_with_datatypes() -> None:

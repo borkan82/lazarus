@@ -165,7 +165,7 @@ def test_analysis_of_a_program_without_copybooks_is_unchanged() -> None:
 
 
 def test_errors_inside_a_copybook_name_the_copybook() -> None:
-    bad = "       01  REC.\n           05  REC-A PIC X(3) COMP-3.\n"
+    bad = "       01  REC.\n           05  REC-A PIC 9(3) COMP.\n"
     with pytest.raises(UnsupportedConstructError, match="line 2 of copybook REC"):
         analyse(program("           COPY REC."), copybooks={"REC": bad})
     with pytest.raises(PictureError, match="line 1 of copybook REC"):

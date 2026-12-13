@@ -22,6 +22,7 @@ the code.
 | Level 88 | `88 END-OF-INPUT VALUE 'Y'.` | condition | True when the parent equals the value |
 | `OCCURS n` | `05 ROW OCCURS 3.` | `list` of n | Fixed size only |
 | `REDEFINES` | `05 SALE-BODY REDEFINES TRAN-BODY.` | its own type | The same characters as the item it redefines, read another way |
+| `COMP-3` (`PACKED-DECIMAL`) | `PIC S9(7)V99 COMP-3` | `decimal.Decimal` | Values only: the same rules as the plain PIC; takes digits ÷ 2 + 1 bytes in its record |
 
 Never `float`, for money or anything else.
 
@@ -83,6 +84,18 @@ A numeric field that the other layout filled with non-digits reads as
 `InvalidNumeric`, which raises only when it is used. Programs without
 `REDEFINES` get exactly the code they got before.
 
+`COMP-3` is kept by value only. Storing, truncating, `ROUNDED` and DISPLAY of
+the field on its own follow the plain PIC (GnuCOBOL shows a packed
+`S9(5)V99` as `+00012.50`, the same as a DISPLAY numeric with that PIC). Its
+packed bytes are never modelled: the field gets no record characters to patch,
+its place in the record (digits ÷ 2 + 1 bytes, so the fields after it keep their
+COBOL offsets) is spaces, and a group that holds it gets no getter, setter or
+ACCEPT helper. So the rules refuse, as "unsupported construct", any use of such
+a group in the PROCEDURE DIVISION (DISPLAY, MOVE, ACCEPT or a comparison would
+show or copy packed bytes) and a `REDEFINES` over or of a `COMP-3` item. A
+subgroup without `COMP-3` inside such a group (`WS-OUT` in sample `08-loans`)
+is used as usual.
+
 The skeleton also rejects, as "unsupported construct": `OCCURS`, VALUE on a
 group, `VALUE ALL` / `HIGH-VALUES` / `LOW-VALUES` / `QUOTE`, level 88 with more
 than one value or `THRU`, ACCEPT into a numeric item, `ACCEPT ... FROM`, and
@@ -93,7 +106,8 @@ function.
 
 These fail with `UnsupportedConstructError` ("unsupported construct: …"):
 
-- `USAGE` other than `DISPLAY`: `COMP`, `COMP-1` to `COMP-6`, `BINARY`, `PACKED-DECIMAL`, `INDEX`, `POINTER`, `NATIONAL`
+- `USAGE` other than `DISPLAY` and `COMP-3`: `COMP`, `COMP-1`, `COMP-2`, `COMP-4` to `COMP-6`, `BINARY`, `INDEX`, `POINTER`, `NATIONAL`
+- `COMP-3` on a non-numeric PIC or with a `SIGN` clause; a group holding `COMP-3` used as a whole; `REDEFINES` over `COMP-3`
 - `PICTURE` symbol `P` (decimal scaling)
 - Edited pictures with `CR`, `DB`, `*`, `B`, `0` or `/`, floating insertion (`$$$9`, `---9`), or `Z` after `9`
 - `REDEFINES` larger than the item it redefines, with a `VALUE` inside it, with `OCCURS`, or as a FILLER at level 01
@@ -110,7 +124,7 @@ representation differs:
 
 | COBOL | PHP |
 |---|---|
-| Numeric (signed or not, with or without `V`) | `bcmath` numeric string, e.g. `"-1.50"` |
+| Numeric (signed or not, with or without `V`, `COMP-3` too) | `bcmath` numeric string, e.g. `"-1.50"` |
 | Alphanumeric, alphabetic, numeric edited | `string`, fixed length |
 | Group | its children |
 | `OCCURS n` | `array` of n |

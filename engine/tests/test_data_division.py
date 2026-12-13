@@ -125,7 +125,7 @@ def test_occurs() -> None:
 @pytest.mark.parametrize(
     ("data", "procedure", "construct"),
     [
-        ("       01  A PIC S9(5) COMP-3.", "           STOP RUN.", "USAGE COMP-3"),
+        ("       01  A PIC S9(5) COMP-5.", "           STOP RUN.", "USAGE COMP-5"),
         ("       01  A PIC 9(5) USAGE IS BINARY.", "           STOP RUN.", "USAGE BINARY"),
         (
             "       01  A PIC X(4).\n       01  B REDEFINES A PIC 9(5).",
@@ -275,3 +275,46 @@ def test_several_redefines_of_one_item_and_level_88_inside() -> None:
     )
     items = read_program(program(data))
     assert [i.redefines for i in items] == [None, "A", "A"]
+
+
+PACKED = (
+    "       01  A.\n           05  A-NUM PIC S9(5)V99 COMP-3 VALUE ZERO.\n"
+    "           05  A-TEXT.\n               10  A-NAME PIC X(4).\n"
+    "       01  B PIC 9(3) COMP-3."
+)
+
+
+def test_packed_fields_take_their_packed_size_in_the_record() -> None:
+    a, b = read_program(program(PACKED, "           ADD 1 TO A-NUM B\n           DISPLAY A-TEXT."))
+    num, text = a.children
+    assert text.pic is None, "a subgroup without COMP-3 is a plain group"
+    assert num.pic is not None and num.pic.packed and num.pic.size == 4
+    assert a.size == 8, "4 bytes packed + 4 characters"
+    assert b.pic is not None and b.pic.size == 2
+    table = render_type_table(read_program(program(PACKED)))
+    assert "stored packed (COMP-3, 4 bytes)" in table
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["DISPLAY A", "MOVE SPACES TO A", "ACCEPT A", "MOVE A TO A-TEXT"],
+)
+def test_a_group_that_holds_comp3_cannot_be_used_as_a_whole(statement: str) -> None:
+    with pytest.raises(UnsupportedConstructError) as info:
+        read_program(program(PACKED, f"           {statement}."))
+    assert info.value.construct == "a group that holds COMP-3 used as a whole"
+
+
+def test_redefines_over_comp3_is_unsupported() -> None:
+    data = "       01  A PIC 9(4) COMP-3.\n       01  B REDEFINES A PIC X(3)."
+    with pytest.raises(UnsupportedConstructError) as info:
+        read_program(program(data))
+    assert info.value.construct == "REDEFINES over a COMP-3 item"
+
+
+@pytest.mark.parametrize(
+    "usage", ["COMP-3", "COMPUTATIONAL-3", "PACKED-DECIMAL", "USAGE IS COMP-3"]
+)
+def test_packed_decimal_spellings(usage: str) -> None:
+    (item,) = read_program(program(f"       01  N PIC S9(3)V99 {usage}."))
+    assert item.pic is not None and item.pic.packed and item.pic.size == 3

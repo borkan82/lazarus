@@ -97,5 +97,19 @@
       "POST-LINE": "if (is_sale()) {\n    set_ws_amount(mul($sale_qty, $sale_price));\n    set_ws_balance(add($ws_balance, $ws_amount));\n    set_out_label('SALE');\n    set_out_amount($ws_amount);\n    set_out_note(' ');\n    display(ws_out_line());\n} elseif (is_refund()) {\n    set_ws_balance(sub($ws_balance, $refund_amt));\n    set_out_label('REFUND');\n    set_out_amount($refund_amt);\n    set_out_note($refund_reason);\n    display(ws_out_line());\n} elseif (is_date()) {\n    set_ws_date($tran_date);\n    display('DATE    ', show_ws_dd(), '/', show_ws_mm(), '/', show_ws_yyyy());\n} else {\n    display('SKIP    ', $tran_type);\n}",
       "PRINT-END": "set_out_label('BALANCE');\nset_out_amount($ws_balance);\nset_out_note(' ');\ndisplay(ws_out_line());\nset_ws_dd(1);\ndisplay('FROM    ', show_ws_date());"
     }
+  },
+  "08-loans": {
+    "python": {
+      "MAIN-PARA": "read_line()\nwhile not is_end():\n    post_line()\n    read_line()\nfinish()\nstop_run()",
+      "READ-LINE": "accept_in_rec()",
+      "POST-LINE": "if is_loan():\n    set_ws_balance(ws_balance + in_amount)\n    set_out_type(\"LOAN\")\n    set_out_amt(in_amount)\nelif is_payment():\n    set_ws_balance(ws_balance - in_amount)\n    set_out_type(\"PAYMENT\")\n    set_out_amt(in_amount)\nelif is_interest():\n    set_ws_interest(ws_balance * Decimal(\"0.0125\"), rounded=True)\n    set_ws_balance(ws_balance + ws_interest)\n    set_ws_total_int(ws_total_int + ws_interest)\n    set_out_type(\"INTEREST\")\n    set_out_amt(ws_interest)\nelse:\n    set_out_type(\"IGNORED\")\n    set_out_amt(0)\nset_ws_count(ws_count + 1)\nset_out_bal(ws_balance)\ndisplay(ws_out())",
+      "FINISH": "display(\"BALANCE  \", show_ws_balance())\ndisplay(\"INTEREST \", show_ws_total_int())\ndisplay(\"LINES    \", show_ws_count())"
+    },
+    "php": {
+      "MAIN-PARA": "read_line();\nwhile (!is_end()) {\n    post_line();\n    read_line();\n}\nfinish();\nstop_run();",
+      "READ-LINE": "accept_in_rec();",
+      "POST-LINE": "if (is_loan()) {\n    set_ws_balance(add($ws_balance, $in_amount));\n    set_out_type('LOAN');\n    set_out_amt($in_amount);\n} elseif (is_payment()) {\n    set_ws_balance(sub($ws_balance, $in_amount));\n    set_out_type('PAYMENT');\n    set_out_amt($in_amount);\n} elseif (is_interest()) {\n    set_ws_interest(mul($ws_balance, '0.0125'), rounded: true);\n    set_ws_balance(add($ws_balance, $ws_interest));\n    set_ws_total_int(add($ws_total_int, $ws_interest));\n    set_out_type('INTEREST');\n    set_out_amt($ws_interest);\n} else {\n    set_out_type('IGNORED');\n    set_out_amt(0);\n}\nset_ws_count(add($ws_count, 1));\nset_out_bal($ws_balance);\ndisplay(ws_out());",
+      "FINISH": "display('BALANCE  ', show_ws_balance());\ndisplay('INTEREST ', show_ws_total_int());\ndisplay('LINES    ', show_ws_count());"
+    }
   }
 }

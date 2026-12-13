@@ -362,6 +362,8 @@ def _accept(layout: Layout, name: str) -> list[str]:
 
 
 def _part(f: Field) -> str:
+    if f.packed:  # its bytes are never read: spaces hold its place in the record
+        return _s(" " * f.size)
     if f.filler:
         match f.kind:
             case Kind.TEXT:
