@@ -12,6 +12,8 @@ BENCH_UNLOAD ?= llama3.2:3b
 BENCH_ID ?=
 SAMPLES := $(sort $(notdir $(wildcard samples/[0-9]*)))
 ENGINE := uv run --project engine
+# First recipe line of a target that needs an existing benchmark.
+REQUIRE_BENCH_ID = @test -n "$(BENCH_ID)" || { echo "BENCH_ID is missing: make $@ BENCH_ID=<id>, the id after bench- in .work/" >&2; exit 2; }
 # PHP tools run in the app container (PHP 8.3), as the host user so files stay theirs.
 APP := docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer app
 
@@ -84,9 +86,11 @@ bench:         ## benchmark models: make bench [BENCH_MODELS=a,b] [BENCH_MODES=p
 	$(ENGINE) python engine/bench.py --models $(BENCH_MODELS) --modes $(BENCH_MODES) --runs $(BENCH_RUNS) $(if $(BENCH_UNLOAD),--unload-models $(BENCH_UNLOAD)) $(if $(BENCH_ID),--id $(BENCH_ID))
 
 bench-summary: ## write summary.md of a stopped benchmark: make bench-summary BENCH_ID=...
+	$(REQUIRE_BENCH_ID)
 	$(ENGINE) python engine/bench.py --summary --id $(BENCH_ID)
 
 bench-import:  ## load a benchmark into PostgreSQL (again): make bench-import BENCH_ID=...
+	$(REQUIRE_BENCH_ID)
 	$(ENGINE) python engine/bench.py --import --id $(BENCH_ID)
 
 help:          ## list the make targets with their description
