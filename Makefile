@@ -20,7 +20,7 @@ APP := docker compose run --rm -T --user $(shell id -u):$(shell id -g) -e HOME=/
 up:            ## start Ollama, PostgreSQL, Redis and the web app (http://127.0.0.1:8080)
 	docker compose up -d
 
-down:
+down:          ## stop and remove the containers (data volumes are kept)
 	docker compose down
 
 build:         ## build the sandbox images and the app image
@@ -61,22 +61,22 @@ import-samples:  ## load the samples into the "Demo samples" project (safe to ru
 
 test: test-engine test-app   ## pytest (engine) + phpunit (app)
 
-test-engine:
+test-engine:   ## pytest (engine) only
 	cd engine && uv run pytest
 
-test-app:
+test-app:      ## phpunit (app, in the app container) only
 	$(APP) vendor/bin/phpunit
 
 lint: lint-engine lint-app   ## ruff + mypy (engine), php-cs-fixer + phpstan (app)
 
-lint-engine:
+lint-engine:   ## ruff + mypy (engine) only
 	cd engine && uv run ruff check . && uv run ruff format --check . && uv run mypy
 
-lint-app:
+lint-app:      ## php-cs-fixer + phpstan (app, in the app container) only
 	$(APP) vendor/bin/php-cs-fixer check --diff --show-progress=none
 	$(APP) vendor/bin/phpstan analyse --no-progress --memory-limit=512M
 
-format:
+format:        ## fix formatting: ruff (engine), php-cs-fixer (app)
 	cd engine && uv run ruff format . && uv run ruff check --fix .
 	$(APP) vendor/bin/php-cs-fixer fix
 
