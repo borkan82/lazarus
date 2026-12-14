@@ -1,0 +1,7 @@
+# LF line endings in the repository and in every checkout, whatever core.autocrlf
+# says: the sandboxes, the Makefile and shell scripts run on Linux, and the samples'
+# expected output is compared byte for byte.
+* text=auto eol=lf
+
+# Binary files: never convert.
+*.png binary
