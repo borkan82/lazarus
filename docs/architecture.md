@@ -201,7 +201,7 @@ lazarus/
 ├── CLAUDE.md †
 ├── docker-compose.yml †
 ├── .env.example †
-├── .gitlab-ci.yml
+├── .github/workflows/ci.yml †    # lint + test on every push and pull request
 ├── Makefile †                    # make up, test, lint, poc, poc-all, bench
 │
 ├── app/ †                        # PHP: custom, no framework
