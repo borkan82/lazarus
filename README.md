@@ -127,6 +127,7 @@ make bench-import BENCH_ID=...    # load a benchmark into PostgreSQL for /benchm
 
 make test          # pytest + PHPUnit
 make lint          # ruff + mypy --strict, php-cs-fixer + PHPStan level 8
+make help          # every make target with its description
 ```
 
 CI (GitHub Actions) runs `make lint` and `make test` on every push and pull
