@@ -29,7 +29,7 @@ from engine.pipeline import TARGETS, analyse
 MAX_SOURCE_BYTES = 256 * 1024
 MAX_COPYBOOKS = 64
 
-app = FastAPI(title="Lazarus engine", version="1.0.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="Lazarus engine", version="1.0.1", docs_url=None, redoc_url=None)
 
 
 class ParseRequest(BaseModel):

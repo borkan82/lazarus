@@ -1,6 +1,6 @@
 [project]
 name = "engine"
-version = "1.0.0"
+version = "1.0.1"
 description = "COBOL modernization engine: parse, translate, verify"
 requires-python = ">=3.12"
 license = "MIT"
