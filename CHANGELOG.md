@@ -5,6 +5,35 @@ All notable changes to Lazarus are listed here. Versions follow
 settings, the `make` commands, the JSON API or the database migrations means a
 new major version.
 
+## v1.0.1 (2026-12-14)
+
+Small fixes after the first release. No change to translations, the JSON API,
+the `.env` settings or the database: an existing setup keeps working as it is.
+
+### Fixed
+
+- `make bench-summary` and `make bench-import` without `BENCH_ID` stop with a
+  message that says what is missing, instead of an argparse error.
+- Composer is told the app targets PHP 8.3 (`config.platform.php`), so it never
+  picks a package version that does not run on the app image.
+- Line endings: a `.gitattributes` keeps every text file LF in the repository
+  and in every checkout, whatever `core.autocrlf` says. A Windows checkout can
+  no longer turn the sandbox's `run-cobol` script into one that does not run.
+
+### Added
+
+- `make help` lists every `make` target with what it does.
+- `LOG_LEVEL` (the job worker's log level) is in `.env.example`.
+- Issue forms for bug reports and unsupported COBOL constructs, and a social
+  preview image for the repository.
+
+### Changed
+
+- The repository layout in `docs/architecture.md` names the GitHub Actions
+  workflow instead of a GitLab file.
+- Dependencies: `psycopg[binary]` 3.3.10 and ruff 0.17.7 in the engine;
+  `actions/checkout` v7 and `astral-sh/setup-uv` v7 in CI.
+
 ## v1.0.0 (2026-12-13)
 
 The first public release. Lazarus explains legacy COBOL in plain language,
